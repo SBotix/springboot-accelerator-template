@@ -1,0 +1,37 @@
+---
+description: Caffeine caching conventions with Redis migration path for reference-service
+globs: reference-service/**/*.java
+alwaysApply: false
+---
+
+# reference-service — Caching Conventions
+
+## Cache Implementation: Caffeine via application.yml
+- Use **Caffeine** as the cache provider — not the Spring default `ConcurrentHashMap` cache
+- Do **not** create a `CacheManager` bean manually. Let Spring Boot auto-configure it from `application.yml`:
+  ```yaml
+  spring:
+    cache:
+      type: caffeine
+      caffeine:
+        spec: maximumSize=500,expireAfterWrite=10m
+  ```
+
+## Usage
+- Always use **Spring Cache abstraction** annotations — never call Caffeine API directly in service/business code:
+  - `@Cacheable("referenceValues")` on read methods
+  - `@CacheEvict("referenceValues")` on write/delete methods
+- Annotate the service layer, never the repository or controller layer
+
+## Redis Migration Path
+- Migrating to Redis requires only a config change — zero Java code changes:
+  ```yaml
+  spring:
+    cache:
+      type: redis
+    data:
+      redis:
+        host: redis-host
+        port: 6379
+  ```
+- Add a comment in `application.yml` next to the cache config block to make the Redis migration path visible to future developers

@@ -1,0 +1,29 @@
+# ── Gradle ───────────────────────────────────────────────────────────────────
+.gradle/
+build/
+# Keep the Gradle wrapper scripts — do NOT ignore gradlew or gradle/wrapper/
+*.jar
+
+# ── IntelliJ IDEA ─────────────────────────────────────────────────────────────
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# ── macOS ──────────────────────────────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ── Windows ───────────────────────────────────────────────────────────────────
+Thumbs.db
+ehthumbs.db
+
+# ── Secrets — never commit; use .env files ────────────────────────────────────
+.env
+docker-config/.env
+
+# ── Cursor machine-specific state ─────────────────────────────────────────────
+# Rules (.cursor/rules/) and plans (.cursor/plans/) ARE committed — project knowledge
+.cursor/projects/

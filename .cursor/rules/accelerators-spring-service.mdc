@@ -1,0 +1,40 @@
+---
+description: REST API, error handling, and configuration conventions for reference-service
+globs: reference-service/**/*.java
+alwaysApply: false
+---
+
+# reference-service — Spring Boot Conventions
+
+## REST API
+- All endpoints are under `/api/v1/` prefix
+- Two endpoints: `GET /api/v1/reference/{type}` and `POST /api/v1/reference`
+- Return `ResponseEntity<T>` from all controller methods
+
+## Global Error Handling
+- All exceptions must flow through `GlobalExceptionHandler` (`@ControllerAdvice`) — never catch-and-swallow in controllers
+- Uniform error shape for every error response:
+  ```java
+  record ErrorResponse(Instant timestamp, int status, String error, String message, String path) {}
+  ```
+- Handle at minimum: `MethodArgumentNotValidException`, `ResourceNotFoundException`, generic `Exception`
+
+## application.yml
+```yaml
+server:
+  port: 8080
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+```
+
+## General
+- Use `@RestController` + `@RequestMapping` — never mix `@Controller` with `@ResponseBody`
+- Validate all request bodies with `@Valid`; field errors surfaced via `GlobalExceptionHandler`
+- No business logic in controllers — delegate to a `@Service` layer

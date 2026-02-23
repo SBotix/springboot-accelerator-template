@@ -1,0 +1,35 @@
+---
+description: AOP audit library conventions — structure, annotation usage, and MongoDB writes
+globs: audit-library/**/*.java
+alwaysApply: false
+---
+
+# audit-library — Conventions
+
+## Gradle Setup
+- Uses `java-library` plugin only — never `org.springframework.boot` plugin (this is a plain JAR, not a Boot app)
+- Key dependencies:
+  - `implementation("org.springframework.boot:spring-boot-starter-aop")` — brings spring-aop + AopAutoConfiguration
+  - `implementation("org.springframework.boot:spring-boot-starter-data-mongodb")`
+  - `compileOnly("org.springframework.boot:spring-boot-starter-web")` — provides `jakarta.servlet-api` (HttpServletRequest) at compile time; present at runtime via host app
+- Spring Boot BOM imported via `io.spring.dependency-management` for consistent versions
+
+## Auto-Configuration
+- `AuditAutoConfiguration` must be annotated with `@EnableAsync` — activates `@Async` for the host app without requiring the host app to declare it
+- Register in `src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`
+- Host apps activate the library simply by adding it as a dependency — no `@Import` or `@EnableXxx` required
+
+## Annotation
+- `@AuditCapture(operation = "...")` placed on controller methods in the host app
+- Defined with `@Target(ElementType.METHOD)` and `@Retention(RetentionPolicy.RUNTIME)`
+
+## AOP Aspect — Thread Safety Rule
+- Use `@Around` advice that pointcuts on `@AuditCapture`-annotated methods
+- **On the HTTP thread (synchronously):** read `RequestContextHolder`, reflect on `@RequestBody` parameter, record start time — do all this BEFORE calling `joinPoint.proceed()`
+- After `proceed()` returns, construct a fully populated `AuditRecord` POJO (add response status + duration)
+- Pass the complete `AuditRecord` to `AuditService.saveAsync(record)` — an `@Async` method on a separate service
+- **Never** access `RequestContextHolder` or `HttpServletRequest` inside any `@Async` method — they are thread-local and will be null on a background thread
+
+## MongoDB Writes
+- `AuditService.saveAsync()` is the only `@Async` method — it calls `AuditRepository.save(record)`
+- `AuditRecord` is a `@Document` — fields: `id`, `operation`, `serviceName`, `httpMethod`, `requestUri`, `requestBody`, `responseStatus`, `durationMs`, `timestamp`

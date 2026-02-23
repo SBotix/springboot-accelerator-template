@@ -1,0 +1,668 @@
+---
+name: Spring Boot Accelerator Plan
+overview: Build a production-mimicking Spring Boot microservice ecosystem with full observability, PostgreSQL + Caffeine caching, MongoDB audit, and a reusable AOP audit library — all wired together in a Docker Compose cluster.
+todos:
+  - id: phase1-docker
+    content: "Phase 1: Create docker-compose.yml and all config files for Postgres, MongoDB, OTel Collector, Tempo, Loki, Prometheus, Grafana with provisioning"
+    status: completed
+  - id: phase2-service
+    content: "Phase 2: Scaffold reference-service Spring Boot project with GET/POST endpoints and GlobalExceptionHandler ControllerAdvice"
+    status: pending
+  - id: phase4-audit-lib
+    content: "Phase 4: Build audit-library Gradle module with @AuditCapture annotation, AuditAspect (AOP), AuditRecord MongoDB document, and Spring Boot auto-configuration"
+    status: pending
+  - id: phase3-db
+    content: "Phase 3: Add JPA + Flyway migrations (2 tables), seed data, Caffeine cache config, and wire DB reads to GET endpoint"
+    status: pending
+  - id: phase5-otel
+    content: "Phase 5: Add OTel Java agent to Dockerfile, configure env vars for Tempo/Loki/Prometheus, provision Grafana dashboards"
+    status: pending
+isProject: false
+---
+
+# Spring Boot Microservice Accelerator — Implementation Plan
+
+## Architecture Overview
+
+```mermaid
+flowchart TD
+    client[HTTP Client]
+
+    subgraph docker [Docker Compose Cluster]
+        subgraph appLayer [Application Layer]
+            refService["reference-service\n(Spring Boot)"]
+            auditLib["audit-library\n(Gradle JAR)"]
+        end
+
+        subgraph dataLayer [Data Layer]
+            postgres[(PostgreSQL\nFlyway)]
+            mongo[(MongoDB\nAudit Records)]
+            caffeine["Caffeine Cache\nin-process"]
+        end
+
+        subgraph obsLayer [Observability Stack]
+            otelAgent["OTel Java Agent\nzero-code"]
+            otelCollector["OTel Collector"]
+            tempo[Tempo\nTraces]
+            loki[Loki\nLogs]
+            prometheus[Prometheus\nMetrics]
+            grafana[Grafana\nDashboards]
+        end
+    end
+
+    client -->|REST| refService
+    refService --> auditLib
+    auditLib -->|writes| mongo
+    refService -->|reads| caffeine
+    caffeine -->|miss| postgres
+    refService --> otelAgent
+    otelAgent -->|"OTLP traces+logs"| otelCollector
+    otelCollector -->|traces| tempo
+    otelCollector -->|logs| loki
+    refService -->|"/actuator/prometheus scrape"| prometheus
+    otelCollector -->|"collector-internal metrics"| prometheus
+    tempo --> grafana
+    loki --> grafana
+    prometheus --> grafana
+```
+
+
+
+---
+
+## Project Structure
+
+```
+accelerators/
+├── settings.gradle.kts                     (multi-project root: includes audit-library, reference-service)
+├── build.gradle.kts                        (root build conventions)
+├── docker-config/
+│   ├── docker-compose.yml
+│   ├── otel-collector-config.yaml
+│   ├── prometheus.yml
+│   ├── tempo-config.yaml
+│   ├── loki-config.yaml
+│   └── grafana/
+│       └── provisioning/
+│           ├── datasources/                (auto-wired datasources)
+│           └── dashboards/                 (pre-built JSON dashboards)
+├── audit-library/                          (reusable Gradle JAR module)
+│   └── build.gradle.kts
+└── reference-service/                      (Spring Boot app)
+    └── build.gradle.kts
+```
+
+---
+
+## Phase 1 — Docker Compose Infrastructure
+
+**Goal:** Spin up all backing services locally to mimic a real cluster.
+
+**Services in `docker-config/docker-compose.yml`:**
+
+- `postgres` — PostgreSQL 16, port 5432, volume-mounted data dir
+- `mongodb` — MongoDB 7, port 27017, volume-mounted
+- `pgadmin` — pgAdmin 4, port 5050, browser-based PostgreSQL UI; auto-connects to `postgres` service
+- `mongo-express` — port 8081, browser-based MongoDB UI; auto-connects to `mongodb` service
+- `otel-collector` — OpenTelemetry Collector (contrib image), receives OTLP gRPC/HTTP; fans out traces → Tempo, logs → Loki; also exposes its own internal metrics at `:8889` for Prometheus to scrape (app metrics do NOT flow through the collector)
+- `tempo` — Grafana Tempo, port 3200 (HTTP) + 4317 (OTLP gRPC)
+- `loki` — Grafana Loki, port 3100, receives log streams from OTel Collector
+- `prometheus` — scrapes `/actuator/prometheus` from reference-service, port 9090
+- `grafana` — port 3000, provisioned with all datasources and dashboards
+
+**Key config files (all under `docker-config/`):**
+
+- `otel-collector-config.yaml` — receivers: `otlp`, exporters: `otlp/tempo` (traces), `loki` (logs), `prometheus` (collector-internal metrics only at `:8889`)
+- `tempo-config.yaml` — storage: local, trace retention 24h
+- `loki-config.yaml` — filesystem storage, single-binary mode
+- `prometheus.yml` — static scrape target `reference-service:8080`
+- `grafana/provisioning/datasources/` — YAML files auto-registering Tempo, Loki, Prometheus
+
+---
+
+## Phase 2 — Spring Boot Service Foundation
+
+**Goal:** Bare-bones service with endpoints and global error handling.
+
+### Step 1 — Generate the project (choose one option)
+
+Use the same configuration and dependency list regardless of which option you choose:
+
+
+| Field       | Value                 |
+| ----------- | --------------------- |
+| Project     | Gradle - Kotlin       |
+| Language    | Java                  |
+| Spring Boot | 3.4.x (latest stable) |
+| Group       | `com.accelerators`    |
+| Artifact    | `reference-service`   |
+| Packaging   | Jar                   |
+| Java        | 21                    |
+
+
+**Dependencies to add:**
+
+- `Spring Web` — REST API support
+- `Spring Boot Actuator` — health, metrics, `/actuator/prometheus` endpoint
+- `Validation` — `@Valid`, `@NotBlank` etc. on request bodies
+- `Lombok` — boilerplate reduction
+- `Spring Data JPA` — ORM layer (added now, wired in Phase 3)
+- `PostgreSQL Driver` — JDBC driver (added now, wired in Phase 3)
+- `Flyway Migration` — DB versioning (added now, wired in Phase 3)
+- `Spring cache abstraction` — `@Cacheable` support (added now, wired in Phase 3)
+- `Spring Data MongoDB` — MongoDB repository support (needed by audit library in Phase 4)
+
+---
+
+#### Option A — `start.spring.io` (web, any IDE)
+
+1. Visit `https://start.spring.io`, fill in the fields above, add all dependencies, click **Generate**
+2. Extract the downloaded zip into `accelerators/reference-service/`
+3. Delete the nested `reference-service/settings.gradle.kts` that was generated — only the root one should exist in a multi-project build
+
+#### Option B — IntelliJ IDEA Ultimate (recommended if already open in IntelliJ)
+
+Faster — creates the module directly inside the existing workspace with no file moving:
+
+1. Open the `accelerators/` workspace in IntelliJ Ultimate
+2. **File → New → Module**
+3. Select **Spring Initializr** from the left panel
+4. Fill in the same fields from the table above; set **Module SDK** to Java 21
+5. Add all the same dependencies on the next screen
+6. Set the module location to `accelerators/reference-service/` and click **Finish**
+7. IntelliJ creates the module and runs Gradle sync automatically
+8. If IntelliJ generated a `settings.gradle.kts` inside `reference-service/`, delete it — only the root one is needed
+9. Verify the root `settings.gradle.kts` includes `reference-service` (IntelliJ usually adds it; add manually if not)
+
+---
+
+### Step 2 — Wire into multi-project root
+
+Update the root `settings.gradle.kts` at `accelerators/` (skip if IntelliJ already added it):
+
+```kotlin
+rootProject.name = "accelerators"
+include("reference-service", "audit-library")
+```
+
+### Step 3 — Add Caffeine cache dependency manually
+
+Caffeine is not available on Initializr, so add it directly to `reference-service/build.gradle.kts`:
+
+```kotlin
+implementation("com.github.ben-manes.caffeine:caffeine")
+```
+
+**Two REST endpoints:**
+
+
+| Method | Path                       | Description                                                 |
+| ------ | -------------------------- | ----------------------------------------------------------- |
+| GET    | `/api/v1/reference/{type}` | Returns reference values by type (e.g. `COUNTRY`, `STATUS`) |
+| POST   | `/api/v1/reference`        | Creates a new reference value                               |
+
+
+**Global Error Handling via `@ControllerAdvice`:**
+
+- `GlobalExceptionHandler` catches `MethodArgumentNotValidException`, `ResourceNotFoundException`, and generic `Exception`
+- Uniform `ErrorResponse` record: `{ timestamp, status, error, message, path }`
+
+`**application.yml` baseline:**
+
+- `server.port=8080`
+- `management.endpoints.web.exposure.include=health,info,prometheus,metrics`
+- `management.metrics.export.prometheus.enabled=true`
+
+---
+
+## Phase 3 — PostgreSQL + Flyway + Caffeine Caching
+
+**Goal:** Real DB-backed GET endpoint with fast in-process caching.
+
+All dependencies for this phase (`spring-boot-starter-data-jpa`, `postgresql`, `flyway-core`, `spring-boot-starter-cache`) were already selected at `start.spring.io` during Phase 2. Only Caffeine was added manually to `build.gradle.kts`. No further dependency changes needed — this phase is purely configuration and code.
+
+**Flyway Migrations (`resources/db/migration/`):**
+
+- `V1__create_reference_tables.sql` — creates two tables:
+  - `reference_type (id, code VARCHAR UNIQUE, name, created_at)`
+  - `reference_value (id, type_id FK, code, name, display_order, active)`
+- `V2__seed_reference_data.sql` — inserts sample rows (COUNTRY, STATUS dropdowns)
+
+**JPA Entities + Repositories:**
+
+- `ReferenceType` entity, `ReferenceValue` entity with `@ManyToOne`
+- `ReferenceValueRepository` with `findByTypeCode(String typeCode)`
+
+**Caching — Caffeine via Spring Boot externalized config:**
+
+Caffeine is chosen over the default `ConcurrentHashMap` cache because it provides TTL eviction, size limits, and statistics. No `CacheManager` bean is needed — Spring Boot auto-configures it from `application.yml`:
+
+```yaml
+spring:
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=10m
+```
+
+Migrating to Redis in future requires only a config change — zero Java code changes:
+
+```yaml
+spring:
+  cache:
+    type: redis
+  data:
+    redis:
+      host: redis-host
+      port: 6379
+```
+
+Service layer uses `@Cacheable("referenceValues")` on `getByType(String type)`. No `CacheConfig.java` class is needed.
+
+---
+
+## Phase 4 — Reusable Audit Library (AOP + MongoDB)
+
+**Goal:** Self-contained Gradle JAR that any microservice can import to get automatic API audit capture.
+
+**Library module: `audit-library`** — created from scratch by the agent (not via `start.spring.io`, which only supports Boot apps, not plain library modules).
+
+`**audit-library/build.gradle.kts` key dependencies:** `spring-boot-starter-aop` (includes spring-aop + AopAutoConfiguration), `spring-boot-starter-data-mongodb`, `spring-boot-starter-web` (compileOnly — provides `jakarta.servlet-api` needed by `HttpServletRequest` in AuditAspect)
+
+### `audit-library/build.gradle.kts` structure
+
+```kotlin
+plugins {
+    `java-library`                              // produces a JAR, not a runnable Boot app
+    `maven-publish`                             // allows local publish for consumption
+    id("io.spring.dependency-management") version "..."
+}
+
+dependencyManagement {
+    imports { mavenBom("org.springframework.boot:spring-boot-dependencies:3.4.x") }
+}
+
+dependencies {
+    // Brings in spring-aop + aspectjweaver + AopAutoConfiguration — ensures @Aspect is proxied correctly
+    implementation("org.springframework.boot:spring-boot-starter-aop")
+    implementation("org.springframework.boot:spring-boot-starter-data-mongodb")
+    // starter-web transitively includes jakarta.servlet-api needed by HttpServletRequest in AuditAspect
+    compileOnly("org.springframework.boot:spring-boot-starter-web")
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor("org.projectlombok:lombok")
+}
+```
+
+**Key components:**
+
+1. `**@AuditCapture` annotation** — placed on any controller method
+
+```java
+   @Target(ElementType.METHOD)
+   @Retention(RetentionPolicy.RUNTIME)
+   public @interface AuditCapture {
+       String operation() default "";
+   }
+  
+
+```
+
+1. `**AuditRecord` MongoDB document**
+  - Fields: `id`, `operation`, `serviceName`, `httpMethod`, `requestUri`, `requestHeaders`, `requestBody` (JSON string), `principalName`, `responseStatus`, `durationMs`, `timestamp`
+2. `**AuditAspect` (`@Around` advice)**
+  - Intercepts all `@AuditCapture`-annotated methods
+  - **On the HTTP thread (synchronously):** reads `HttpServletRequest` via `RequestContextHolder`, reflects on `@RequestBody` parameter to serialize the request payload, records start time — all before calling `joinPoint.proceed()`
+  - Constructs a fully populated `AuditRecord` POJO after `proceed()` returns (captures response status and duration)
+  - Passes the complete `AuditRecord` to `AuditService.saveAsync(record)` — an `@Async` method — for non-blocking MongoDB write
+  - **Never** access `RequestContextHolder` or `HttpServletRequest` inside any `@Async` method — these are thread-local and will be null on a background thread
+3. `**AuditService`** — thin service with a single `@Async` method that calls `AuditRepository.save(record)`; separating async from the aspect keeps the threading boundary explicit
+4. `**AuditAutoConfiguration**` — annotated with `@EnableAsync`; registered in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` so importing the JAR activates both auditing and async support without any host app changes
+
+**Usage in `reference-service`:**
+
+```java
+@AuditCapture(operation = "CREATE_REFERENCE")
+@PostMapping("/api/v1/reference")
+public ResponseEntity<ReferenceValueDto> create(@RequestBody @Valid CreateReferenceRequest req) { ... }
+```
+
+### Future: Publish audit-library to GitHub Packages (separate repo path)
+
+When `audit-library` is stable and needs to be shared across multiple microservice repos, extract it to its own repository and publish as a versioned artifact:
+
+**1. Add `maven-publish` config to `audit-library/build.gradle.kts`:**
+
+```kotlin
+plugins {
+    `java-library`
+    `maven-publish`
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("mavenJava") {
+            from(components["java"])
+            groupId = "com.accelerators"
+            artifactId = "audit-library"
+            version = "1.0.0"
+        }
+    }
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/YOUR_ORG/audit-library")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR")
+                password = System.getenv("GITHUB_TOKEN")
+            }
+        }
+    }
+}
+```
+
+**2. Publish:** `./gradlew :audit-library:publish`
+
+**3. Any microservice consumes it as a versioned dependency** (no monorepo needed):
+
+```kotlin
+// replace: implementation(project(":audit-library"))
+implementation("com.accelerators:audit-library:1.0.0")
+```
+
+**4. Add GitHub Packages as a repository** in the consuming service's `build.gradle.kts`:
+
+```kotlin
+repositories {
+    mavenCentral()
+    maven {
+        url = uri("https://maven.pkg.github.com/YOUR_ORG/audit-library")
+        credentials {
+            username = System.getenv("GITHUB_ACTOR")
+            password = System.getenv("GITHUB_TOKEN")
+        }
+    }
+}
+```
+
+---
+
+## Phase 5 — OpenTelemetry Zero-Code Observability
+
+**Goal:** Full traces, logs, and metrics with no instrumentation code in the app.
+
+**Approach:** Mount `opentelemetry-javaagent.jar` into the service container and configure via environment variables — zero changes to application code.
+
+**Step 0 — Uncomment `reference-service` in `docker-config/docker-compose.yml`**
+
+The service block was pre-written in Phase 1 but commented out. Uncomment it in Phase 5 so the app joins the `accelerators-net` bridge network and can resolve hostnames like `postgres`, `mongodb`, and `otel-collector`. Running the app outside Docker Compose (e.g. with bare `docker run`) will cause DNS resolution failures for all those hostnames.
+
+**Dockerfile for `reference-service`:**
+
+```dockerfile
+COPY opentelemetry-javaagent.jar /agents/otel-agent.jar
+ENV JAVA_TOOL_OPTIONS="-javaagent:/agents/otel-agent.jar"
+ENV OTEL_SERVICE_NAME="reference-service"
+ENV OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4317"
+ENV OTEL_LOGS_EXPORTER="otlp"
+ENV OTEL_METRICS_EXPORTER="none"   # app metrics stay in Micrometer; Prometheus scrapes /actuator/prometheus directly
+```
+
+**Traces → Tempo:** OTel agent auto-instruments Spring MVC, JDBC, MongoDB drivers. Spans exported via OTLP to collector → Tempo.
+
+**Logs → Loki:** OTel agent captures SLF4J logs as OTLP log records → collector → Loki. Trace IDs are automatically injected into log records (correlation).
+
+**Metrics → Prometheus (two independent scrape targets):**
+
+- `reference-service:8080/actuator/prometheus` — Micrometer exposes JVM, HTTP request, cache, and DB connection pool metrics. `OTEL_METRICS_EXPORTER=none` ensures the OTel agent does NOT duplicate these through the collector.
+- `otel-collector:8889/metrics` — the collector exposes only its own internal pipeline metrics (receiver/exporter throughput). These are separate from app metrics.
+
+**Grafana Dashboards (provisioned):**
+
+- JVM & Spring Boot dashboard (community ID 12900)
+- Loki log explorer
+- Tempo trace search + service map
+- Custom dashboard: cache hit rate, API error rate, DB query latency
+
+---
+
+## Dependency Decision Summary
+
+
+| Concern     | Choice                  | Reason                                                                                |
+| ----------- | ----------------------- | ------------------------------------------------------------------------------------- |
+| Caching     | Caffeine                | TTL, size eviction, statistics; zero-code swap to Redis via `spring.cache.type=redis` |
+| Migrations  | Flyway                  | Version-controlled, repeatable, integrates with Spring Boot auto-run on startup       |
+| Tracing     | Tempo + OTel agent      | Zero-code, OTLP standard, Grafana-native                                              |
+| Logging     | Loki + OTel agent       | Trace-correlated logs, no separate Logback appender needed                            |
+| Metrics     | Prometheus + Micrometer | Actuator integration, rich JVM + HTTP metrics                                         |
+| Audit store | MongoDB                 | Schema-free for variable request body shapes, append-only pattern                     |
+
+
+---
+
+## Implementation Order
+
+1. Phase 1 — `docker-config/` folder: Docker Compose + all service config files (infra works independently)
+2. Phase 2 — Service skeleton: Gradle multi-project root + `reference-service` with endpoints + error handler
+3. Phase 4 — `audit-library` Gradle module (standalone `./gradlew :audit-library:build`, unit-testable)
+4. Phase 3 — PostgreSQL + Flyway + Caching (wired into `reference-service`)
+5. Phase 5 — OTel agent + Grafana dashboards (layered on top of working service)
+
+---
+
+## Appendix — Viewing Databases Running in Docker
+
+Both PostgreSQL and MongoDB expose their standard ports to the host (`5432` and `27017` respectively), so any local tool can connect directly. There are three broad approaches.
+
+### Approach 1 — CLI via `docker exec` (no extra setup)
+
+Connect directly inside the running container using the bundled CLI client. Useful for quick queries or scripting.
+
+**PostgreSQL:**
+
+```bash
+# open an interactive psql shell inside the container
+docker exec -it postgres psql -U postgres -d referencedb
+
+# run a one-liner query
+docker exec -it postgres psql -U postgres -d referencedb -c "SELECT * FROM reference_type;"
+```
+
+**MongoDB:**
+
+```bash
+# open mongosh inside the container
+docker exec -it mongodb mongosh --username root --password secret --authenticationDatabase admin
+
+# switch to audit DB and query
+use auditdb
+db.audit_records.find().pretty()
+```
+
+---
+
+### Approach 2 — Desktop GUI clients (connect via exposed port)
+
+These connect to `localhost:5432` / `localhost:27017` since the ports are already published in `docker-compose.yml`.
+
+**For PostgreSQL:**
+
+
+| Tool                         | Type               | Notes                                                                                 |
+| ---------------------------- | ------------------ | ------------------------------------------------------------------------------------- |
+| **DBeaver** (recommended)    | Desktop — free     | Universal; supports PostgreSQL, MongoDB, and most other DBs in one tool               |
+| **TablePlus**                | Desktop — freemium | Fast, native macOS/Windows UI; clean query editor                                     |
+| **DataGrip**                 | Desktop — paid     | JetBrains IDE-grade tool; best for heavy SQL work                                     |
+| **IntelliJ IDEA / Ultimate** | Desktop — bundled  | Built-in Database panel; no extra install if already using IntelliJ                   |
+| **pgAdmin 4**                | Web UI             | Official PostgreSQL admin tool; can run standalone or as a Docker service (see below) |
+
+
+**For MongoDB:**
+
+
+| Tool                              | Type               | Notes                                                                    |
+| --------------------------------- | ------------------ | ------------------------------------------------------------------------ |
+| **MongoDB Compass** (recommended) | Desktop — free     | Official GUI by MongoDB; schema view, aggregation builder, explain plans |
+| **DBeaver**                       | Desktop — free     | Same tool as above; supports MongoDB via JDBC driver                     |
+| **Studio 3T**                     | Desktop — freemium | Feature-rich; best IntelliJ-style SQL-to-Mongo query translation         |
+| **mongosh** (CLI)                 | Terminal           | Included in the MongoDB Docker image; fastest for scripting              |
+
+
+**Connection strings:**
+
+```
+# PostgreSQL
+Host: localhost   Port: 5432   DB: referencedb   User: postgres   Password: secret
+
+# MongoDB
+URI: mongodb://root:secret@localhost:27017/auditdb?authSource=admin
+```
+
+---
+
+### Approach 3 — Web UI containers in Docker Compose (included in Phase 1)
+
+`pgAdmin 4` and `mongo-express` are included directly in `docker-config/docker-compose.yml` — no local installs needed, browser-based, and available to the whole team immediately after `docker compose up`.
+
+**pgAdmin 4** (PostgreSQL):
+
+```yaml
+pgadmin:
+  image: dpage/pgadmin4:latest
+  ports:
+    - "5050:80"
+  environment:
+    PGADMIN_DEFAULT_EMAIL: admin@local.dev
+    PGADMIN_DEFAULT_PASSWORD: admin
+  depends_on:
+    - postgres
+```
+
+Access at `http://localhost:5050` — add server: host `postgres`, port `5432`.
+
+**mongo-express** (MongoDB):
+
+```yaml
+mongo-express:
+  image: mongo-express:latest
+  ports:
+    - "8081:8081"
+  environment:
+    ME_CONFIG_MONGODB_ADMINUSERNAME: root
+    ME_CONFIG_MONGODB_ADMINPASSWORD: secret
+    ME_CONFIG_MONGODB_URL: mongodb://root:secret@mongodb:27017/
+  depends_on:
+    - mongodb
+```
+
+Access at `http://localhost:8081` — full collection browser, document editor, index viewer.
+
+---
+
+### Quick Reference — Ports & URLs
+
+
+| Service       | Port    | Access                                |
+| ------------- | ------- | ------------------------------------- |
+| PostgreSQL    | `5432`  | Any SQL client at `localhost:5432`    |
+| MongoDB       | `27017` | Any Mongo client at `localhost:27017` |
+| pgAdmin 4     | `5050`  | `http://localhost:5050`               |
+| mongo-express | `8081`  | `http://localhost:8081`               |
+| Grafana       | `3000`  | `http://localhost:3000`               |
+| Prometheus    | `9090`  | `http://localhost:9090`               |
+
+
+---
+
+## Appendix — Git Setup & Repository Strategy
+
+### Git Setup (before Phase 2)
+
+Initialise the repository at the `accelerators/` workspace root before any application code is written:
+
+```bash
+cd accelerators/
+git init
+git add .
+git commit -m "chore: Phase 1 complete — docker infra, Gradle root, Cursor rules and plan"
+```
+
+`**.gitignore` (create at workspace root):**
+
+```gitignore
+# Gradle
+.gradle/
+build/
+*.jar
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets — never commit; use .env instead
+.env
+
+# Cursor machine-specific files
+.cursor/projects/
+```
+
+**Note:** `.cursor/rules/` and `.cursor/plans/` **should** be committed — they are project conventions and documentation that benefit every developer and every future AI session.
+
+---
+
+### Secrets in docker-compose.yml
+
+Before committing, extract hardcoded passwords from `docker-config/docker-compose.yml` into a `docker-config/.env` file:
+
+`**docker-config/.env` (gitignored):**
+
+```env
+POSTGRES_PASSWORD=secret
+MONGO_ROOT_PASSWORD=secret
+PGADMIN_PASSWORD=admin
+```
+
+**Reference them in `docker-compose.yml`:**
+
+```yaml
+environment:
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+  PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
+```
+
+Add `docker-config/.env` to `.gitignore`. Provide a `docker-config/.env.example` with placeholder values — this IS committed and serves as documentation:
+
+```env
+POSTGRES_PASSWORD=change-me
+MONGO_ROOT_PASSWORD=change-me
+PGADMIN_PASSWORD=change-me
+```
+
+---
+
+### Repository Strategy Decision
+
+
+| Strategy                                                                                                               | When to use                                                     | Current choice                                   |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------ |
+| **Monorepo** — single `.git` at root, both modules as subdirectories                                                   | One team, tightly coupled changes, learning/accelerator project | **Yes — start here**                             |
+| **Separate repos + GitHub Packages** — `audit-library` published as versioned artifact, consumed via Maven coordinates | Library is stable, shared across multiple teams/services        | Migrate when `audit-library` is production-ready |
+| **Git Submodules**                                                                                                     | Rarely — painful to maintain, avoid                             | No                                               |
+
+
+**Current setup:** monorepo — the Gradle multi-project structure (`settings.gradle.kts` with `include(...)`) requires all modules to be co-located. This is the right choice for active development.
+
+**Migration trigger:** when a second microservice in a different repo needs to use `audit-library`, follow the GitHub Packages publish steps documented in Phase 4. At that point:
+
+- `audit-library` moves to its own repo
+- The `include("audit-library")` in `settings.gradle.kts` is removed
+- `reference-service` replaces `project(":audit-library")` with `"com.accelerators:audit-library:x.y.z"`
+- The monorepo root becomes an infrastructure-only repo (`docker-config/` + Gradle conventions)
+

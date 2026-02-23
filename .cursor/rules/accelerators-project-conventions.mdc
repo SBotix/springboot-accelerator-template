@@ -1,0 +1,25 @@
+---
+description: Core project structure and Gradle conventions for the Accelerators project
+alwaysApply: true
+---
+
+# Accelerators — Project Conventions
+
+## Repository Structure
+- Root folder is `accelerators/` with two subprojects: `reference-service` and `audit-library`
+- All Docker and infra config lives under `docker-config/` — never place compose or YAML config files at the repo root
+- `settings.gradle.kts` at root must always include both subprojects:
+  ```kotlin
+  rootProject.name = "accelerators"
+  include("reference-service", "audit-library")
+  ```
+
+## Gradle
+- Use **Gradle Kotlin DSL** (`build.gradle.kts`) — never Groovy DSL (`build.gradle`)
+- Use the **Gradle wrapper** (`./gradlew`) for all build commands — never rely on the global `gradle` install
+- Java version: **21**. Spring Boot version: **3.4.x**
+- `reference-service` uses `org.springframework.boot` plugin; `audit-library` uses `java-library` plugin only
+
+## Naming
+- Package root: `com.accelerators.<module>` (e.g. `com.accelerators.reference`, `com.accelerators.audit`)
+- Config files: `application.yml` — never `application.properties`

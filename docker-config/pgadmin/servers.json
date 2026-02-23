@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "referencedb (Docker)",
+      "Group": "Accelerators",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "referencedb",
+      "Username": "postgres",
+      "SSLMode": "prefer",
+      "PassFile": "/tmp/pgpassfile"
+    }
+  }
+}

@@ -1,0 +1,42 @@
+---
+description: Docker Compose and infrastructure config conventions for the docker-config folder
+globs: docker-config/**
+alwaysApply: false
+---
+
+# docker-config — Infrastructure Conventions
+
+## Folder Rule
+- All Docker and observability config files live exclusively under `docker-config/` — never at repo root
+- `docker-compose.yml`, all `*-config.yaml` files, and the `grafana/` provisioning tree all reside here
+
+## Canonical Port Assignments
+Never reassign these ports — other services and docs reference them:
+
+| Service | Port |
+|---|---|
+| PostgreSQL | 5432 |
+| MongoDB | 27017 |
+| pgAdmin 4 | 5050 |
+| mongo-express | 8081 |
+| Grafana | 3000 |
+| Prometheus | 9090 |
+| Tempo HTTP | 3200 |
+| Tempo OTLP gRPC | 4317 |
+| Loki | 3100 |
+| reference-service | 8080 |
+
+## Required Services
+`docker-compose.yml` must always include: `postgres`, `mongodb`, `pgadmin`, `mongo-express`, `otel-collector`, `tempo`, `loki`, `prometheus`, `grafana`
+
+## OTel Agent
+- Configured via environment variables only — never via code changes in the application
+- Required env vars on `reference-service` container:
+  - `JAVA_TOOL_OPTIONS=-javaagent:/agents/otel-agent.jar`
+  - `OTEL_SERVICE_NAME=reference-service`
+  - `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317`
+  - `OTEL_LOGS_EXPORTER=otlp`
+  - `OTEL_METRICS_EXPORTER=none` (Prometheus scrapes Micrometer directly)
+
+## Grafana Provisioning
+- Datasources and dashboards must be provisioned via `grafana/provisioning/` — never configured manually through the UI
