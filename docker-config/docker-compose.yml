@@ -5,6 +5,7 @@ networks:
 volumes:
   postgres-data:
   mongo-data:
+  redis-data:
   tempo-data:
   loki-data:
   grafana-data:
@@ -51,6 +52,22 @@ services:
     networks:
       - accelerators-net
 
+  redis:
+    image: redis:7.2-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - accelerators-net
+
   # ── Database Admin UIs ───────────────────────────────────────────────────────
 
   pgadmin:
@@ -83,6 +100,17 @@ services:
       ME_CONFIG_BASICAUTH: "false"
     depends_on:
       mongodb:
+        condition: service_healthy
+    networks:
+      - accelerators-net
+
+  redisinsight:
+    image: redis/redisinsight:2.50
+    container_name: redisinsight
+    ports:
+      - "5540:5540"
+    depends_on:
+      redis:
         condition: service_healthy
     networks:
       - accelerators-net
@@ -180,6 +208,9 @@ services:
   #     SPRING_DATASOURCE_USERNAME: postgres
   #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
   #     SPRING_DATA_MONGODB_URI: mongodb://root:${MONGO_ROOT_PASSWORD}@mongodb:27017/auditdb?authSource=admin
+  #     SPRING_DATA_REDIS_HOST: redis
+  #     SPRING_DATA_REDIS_PORT: 6379
+  #     SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
   #     JAVA_TOOL_OPTIONS: "-javaagent:/agents/otel-agent.jar"
   #     OTEL_SERVICE_NAME: reference-service
   #     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317

@@ -24,14 +24,18 @@ alwaysApply: false
 - Annotate the service layer, never the repository or controller layer
 
 ## Redis Migration Path
-- Migrating to Redis requires only a config change — zero Java code changes:
+- Migrating to Redis requires only a config change — zero Java code changes (`spring-boot-starter-data-redis` is already on the classpath):
+  1. Remove `RedisAutoConfiguration` and `RedisRepositoriesAutoConfiguration` from `spring.autoconfigure.exclude`
+  2. Replace the Caffeine cache block with:
   ```yaml
   spring:
     cache:
       type: redis
     data:
       redis:
-        host: redis-host
+        host: localhost       # Docker Compose hostname: "redis"
         port: 6379
+        password: ${REDIS_PASSWORD}
   ```
+- Redis runs in Docker at `localhost:6379`; inspect keys at `http://localhost:5540` (RedisInsight)
 - Add a comment in `application.yml` next to the cache config block to make the Redis migration path visible to future developers

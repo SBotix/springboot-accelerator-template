@@ -102,8 +102,10 @@ accelerators/
 
 - `postgres` — PostgreSQL 16, port 5432, volume-mounted data dir
 - `mongodb` — MongoDB 7, port 27017, volume-mounted
+- `redis` — Redis 7.2 (Alpine), port 6379, password-protected, volume-mounted; available for Caffeine → Redis swap in Phase 3
 - `pgadmin` — pgAdmin 4, port 5050, browser-based PostgreSQL UI; auto-connects to `postgres` service
 - `mongo-express` — port 8081, browser-based MongoDB UI; auto-connects to `mongodb` service
+- `redisinsight` — Redis/RedisInsight 2.50, port 5540, browser-based Redis UI; auto-connects to `redis` service
 - `otel-collector` — OpenTelemetry Collector (contrib image), receives OTLP gRPC/HTTP; fans out traces → Tempo, logs → Loki; also exposes its own internal metrics at `:8889` for Prometheus to scrape (app metrics do NOT flow through the collector)
 - `tempo` — Grafana Tempo, port 3200 (HTTP) + 4317 (OTLP gRPC)
 - `loki` — Grafana Loki, port 3100, receives log streams from OTel Collector
@@ -150,6 +152,7 @@ Use the same configuration and dependency list regardless of which option you ch
 - `PostgreSQL Driver` — JDBC driver (added now, wired in Phase 3)
 - `Flyway Migration` — DB versioning (added now, wired in Phase 3)
 - `Spring cache abstraction` — `@Cacheable` support (added now, wired in Phase 3)
+- `Spring Data Redis (Access+Driver)` — Redis client (added now, available for Caffeine → Redis swap in Phase 3)
 - `Spring Data MongoDB` — MongoDB repository support (needed by audit library in Phase 4)
 
 ---
@@ -234,11 +237,13 @@ spring:
       - org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration
       - org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration
       - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
 ```
 
 **Removal schedule for autoconfigure exclusions:**
 
-- Phase 3 — remove `DataSource`, `HibernateJpa`, and `Flyway` exclusions when DB config is added
+- Phase 3 — remove `DataSource`, `HibernateJpa`, and `Flyway` exclusions when DB config is added; remove `Redis` exclusions if switching from Caffeine to Redis in this phase
 - Phase 4 — remove `Mongo` exclusions when MongoDB URI is added for audit library
 
 ---
@@ -302,17 +307,23 @@ spring:
       spec: maximumSize=500,expireAfterWrite=10m
 ```
 
-Migrating to Redis in future requires only a config change — zero Java code changes:
+Migrating to Redis requires only a config change — zero Java code changes (`spring-boot-starter-data-redis` is already on the classpath from Phase 2):
+
+1. Remove the two Redis exclusions from `spring.autoconfigure.exclude` in `application.yml`
+2. Swap the cache block:
 
 ```yaml
 spring:
   cache:
-    type: redis
+    type: redis           # was: caffeine — remove the caffeine.spec line
   data:
     redis:
-      host: redis-host
+      host: localhost     # Docker Compose (Phase 5): use "redis"
       port: 6379
+      password: ${REDIS_PASSWORD}
 ```
+
+> Redis is already running in Docker at `localhost:6379`. Use RedisInsight at `http://localhost:5540` to inspect cached keys.
 
 Service layer uses `@Cacheable("referenceValues")` on `getByType(String type)`. No `CacheConfig.java` class is needed.
 
@@ -638,8 +649,10 @@ Access at `http://localhost:8081` — full collection browser, document editor, 
 | ------------- | ------- | ------------------------------------- |
 | PostgreSQL    | `5432`  | Any SQL client at `localhost:5432`    |
 | MongoDB       | `27017` | Any Mongo client at `localhost:27017` |
+| Redis         | `6379`  | Any Redis client at `localhost:6379`  |
 | pgAdmin 4     | `5050`  | `http://localhost:5050`               |
 | mongo-express | `8081`  | `http://localhost:8081`               |
+| RedisInsight  | `5540`  | `http://localhost:5540`               |
 | Grafana       | `3000`  | `http://localhost:3000`               |
 | Prometheus    | `9090`  | `http://localhost:9090`               |
 
