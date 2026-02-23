@@ -21,7 +21,7 @@ import java.util.UUID;
  *
  * <p>Two identifiers with different scopes:
  * <ul>
- *   <li>{@code X-Correlation-ID} — per-request; generated if absent.</li>
+ *   <li>{@code X-Correlation-ID} — per-request; generated server-side if absent.</li>
  *   <li>{@code X-Client-Ref-ID} — per-user-session; pass-through only, never generated server-side.</li>
  * </ul>
  *
@@ -37,38 +37,49 @@ import java.util.UUID;
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
     public static final String CORRELATION_ID_HEADER = "X-Correlation-ID";
-    public static final String REQUEST_ID_HEADER = "X-Request-ID";
-    public static final String CLIENT_REF_ID_HEADER = "X-Client-Ref-ID";
+    public static final String CLIENT_REF_ID_HEADER  = "X-Client-Ref-ID";
 
     public static final String MDC_CORRELATION_ID = "correlationId";
-    public static final String MDC_CLIENT_REF_ID = "clientRefId";
+    public static final String MDC_CLIENT_REF_ID  = "clientRefId";
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        // TODO (Phase 2): resolve correlationId: X-Correlation-ID → X-Request-ID → UUID v4
-        // TODO (Phase 2): read clientRefId from X-Client-Ref-ID (pass-through only, null if absent)
-        // TODO (Phase 2): set both in MDC and as request attributes
-        // TODO (Phase 2): echo correlationId in response header
-        // TODO (Phase 2): clear both MDC values in finally block
+
+        String correlationId = resolveCorrelationId(request);
+        String clientRefId   = request.getHeader(CLIENT_REF_ID_HEADER); // null if absent — never generate
+
+        // Set in MDC so every log line in this thread carries the IDs automatically
+        MDC.put(MDC_CORRELATION_ID, correlationId);
+        if (StringUtils.hasText(clientRefId)) {
+            MDC.put(MDC_CLIENT_REF_ID, clientRefId);
+        }
+
+        // Set as request attributes so exception handlers can read them without touching headers
+        request.setAttribute(MDC_CORRELATION_ID, correlationId);
+        if (StringUtils.hasText(clientRefId)) {
+            request.setAttribute(MDC_CLIENT_REF_ID, clientRefId);
+        }
+
+        // Echo correlationId on every response (success and error)
+        response.setHeader(CORRELATION_ID_HEADER, correlationId);
+
         try {
             filterChain.doFilter(request, response);
         } finally {
+            // Always clear — prevents values leaking to the next request on a pooled thread
             MDC.remove(MDC_CORRELATION_ID);
             MDC.remove(MDC_CLIENT_REF_ID);
         }
     }
 
+    /**
+     * Resolves the correlation ID from the {@code X-Correlation-ID} request header.
+     * Generates a new UUID v4 if the header is absent or blank.
+     */
     private String resolveCorrelationId(HttpServletRequest request) {
-        // TODO (Phase 2): implement resolution priority
         String correlationId = request.getHeader(CORRELATION_ID_HEADER);
-        if (!StringUtils.hasText(correlationId)) {
-            correlationId = request.getHeader(REQUEST_ID_HEADER);
-        }
-        if (!StringUtils.hasText(correlationId)) {
-            correlationId = UUID.randomUUID().toString();
-        }
-        return correlationId;
+        return StringUtils.hasText(correlationId) ? correlationId : UUID.randomUUID().toString();
     }
 }
