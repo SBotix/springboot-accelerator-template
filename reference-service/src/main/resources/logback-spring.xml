@@ -1,21 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Logging profiles:
-    default / dev   — human-readable console; used for plain bootRun (no OTel)
+  This file controls ONLY the console/stdout output format (docker logs / kubectl logs).
+  It has no connection to the OTel pipeline — that is configured entirely via OTEL_* env vars.
+
+  Two independent log pipelines run in parallel when the OTel agent is attached:
+    1. Console pipeline  — this file controls its format → stdout → docker logs
+    2. OTLP pipeline     — OTel agent intercepts Logback events → Collector → Loki
+                           configured by: OTEL_EXPORTER_OTLP_ENDPOINT,
+                                          OTEL_LOGS_EXPORTER,
+                                          OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_CAPTURE_MDC_ATTRIBUTES
+
+  Logging profiles (activated via SPRING_PROFILES_ACTIVE):
+    default / dev   — human-readable console; used for plain bootRun (no OTel agent)
     local           — same human-readable output; used when OTel agent is attached locally
-                      (OTel agent ships logs to Loki regardless of this format)
-    prod            — structured JSON via Logstash encoder; used in Docker Compose
-                      (Loki can parse and index individual JSON fields)
+                      via run-local-otel.sh; OTel agent ships logs to Loki via OTLP in
+                      parallel regardless of this format
+    prod            — structured JSON via Logstash encoder; used in Docker Compose;
+                      JSON format is intentional so that docker logs is also human-parseable
+                      and could be ingested by a log scraper (e.g. Promtail) if needed
 
-  Activate prod profile in Docker Compose via SPRING_PROFILES_ACTIVE=prod.
-  Activate local profile via run-local-otel.sh (sets SPRING_PROFILES_ACTIVE=local).
+  What each pipeline carries:
+    Console (this file):  correlationId ✓  clientRefId ✓  traceId ✗  spanId ✗
+    Loki (OTLP pipeline): correlationId ✓  clientRefId ✓  traceId ✓  spanId ✓
+    traceId/spanId are absent from console because the OTel agent attaches them directly
+    to the OTLP LogRecord trace context — it does NOT write them into MDC.
 
-  MDC fields injected by CorrelationIdFilter:
-    correlationId — per-request tracing ID
+  MDC fields set by CorrelationIdFilter (available in BOTH pipelines):
+    correlationId — per-request tracing ID (generated server-side if header absent)
     clientRefId   — per-session tracing ID (absent for server-to-server calls)
-
-  OTel Java agent automatically injects into MDC:
-    traceId, spanId — W3C Trace Context identifiers (coexist with correlationId/clientRefId)
 -->
 <configuration>
 
@@ -44,7 +56,10 @@
                 <!-- MDC fields promoted to top-level JSON keys for easy Loki querying -->
                 <includeMdcKeyName>correlationId</includeMdcKeyName>
                 <includeMdcKeyName>clientRefId</includeMdcKeyName>
-                <!-- OTel agent injects traceId/spanId into MDC — included automatically -->
+                <!-- NOTE: traceId/spanId are NOT in MDC when OTEL_LOGS_EXPORTER=otlp is set.
+                     The OTel agent attaches them directly to the OTLP LogRecord trace context
+                     and bypasses MDC. They are therefore absent from this console output.
+                     They are visible in Loki as top-level fields (traceid, spanid). -->
                 <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
                     <rootCauseFirst>true</rootCauseFirst>
                 </throwableConverter>
