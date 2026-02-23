@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Phase 2 (dev profile) + Phase 5 (prod profile)
+
+  Two Spring profiles:
+    - "dev"  (default) — human-readable console output with MDC fields visible
+    - "prod" — structured JSON via Logstash Logback Encoder, ingested by Loki
+
+  Activate prod profile in Phase 5 via SPRING_PROFILES_ACTIVE=prod in Docker Compose.
+
+  MDC fields injected by CorrelationIdFilter:
+    correlationId — per-request tracing ID
+    clientRefId   — per-session tracing ID (absent for server-to-server calls)
+
+  OTel Java agent (Phase 5) automatically injects:
+    traceId, spanId — W3C Trace Context identifiers (coexist with correlationId/clientRefId)
+-->
+<configuration>
+
+    <!-- ── Dev profile — human-readable console ───────────────────────────── -->
+    <springProfile name="default,dev">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>%d{HH:mm:ss.SSS} [%thread] [%X{correlationId}] [%X{clientRefId}] %-5level %logger{36} - %msg%n</pattern>
+            </encoder>
+        </appender>
+
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+
+        <!-- Reduce noise from framework internals in dev -->
+        <logger name="org.springframework" level="WARN"/>
+        <logger name="org.hibernate.SQL" level="DEBUG"/>
+        <logger name="com.siabotix" level="DEBUG"/>
+    </springProfile>
+
+    <!-- ── Prod profile — structured JSON (Logstash encoder) ─────────────── -->
+    <springProfile name="prod">
+        <!--
+          TODO (Phase 5): add dependency to build.gradle.kts:
+            runtimeOnly("net.logstash.logback:logstash-logback-encoder:8.0")
+        -->
+        <appender name="JSON_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <!--
+            <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+                <includeMdcKeyName>correlationId</includeMdcKeyName>
+                <includeMdcKeyName>clientRefId</includeMdcKeyName>
+                <includeMdcKeyName>requestMethod</includeMdcKeyName>
+                <includeMdcKeyName>requestPath</includeMdcKeyName>
+                <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
+                    <maxDepthPerCause>10</maxDepthPerCause>
+                    <rootCauseFirst>true</rootCauseFirst>
+                </throwableConverter>
+            </encoder>
+            -->
+            <!-- Fallback until logstash-logback-encoder is added in Phase 5 -->
+            <encoder>
+                <pattern>%d{ISO8601} [%thread] [%X{correlationId}] %-5level %logger{36} - %msg%n</pattern>
+            </encoder>
+        </appender>
+
+        <root level="INFO">
+            <appender-ref ref="JSON_CONSOLE"/>
+        </root>
+
+        <logger name="com.siabotix" level="INFO"/>
+    </springProfile>
+
+</configuration>

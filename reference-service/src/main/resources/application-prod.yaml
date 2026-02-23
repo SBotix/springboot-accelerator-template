@@ -1,0 +1,10 @@
+# Phase 5 — Production profile overrides
+# Activated via SPRING_PROFILES_ACTIVE=prod in Docker Compose reference-service env block.
+# This profile enables structured JSON logging ingested by Loki.
+
+# TODO (Phase 5): add any prod-specific overrides here
+# logging.config is handled by logback-spring.xml prod Spring profile — no need to set it here
+
+spring:
+  jpa:
+    show-sql: false   # ensure SQL is never logged in production
