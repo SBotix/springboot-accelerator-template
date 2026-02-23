@@ -160,8 +160,9 @@ Use the same configuration and dependency list regardless of which option you ch
 #### Option A — `start.spring.io` (web, any IDE)
 
 1. Visit `https://start.spring.io`, fill in the fields above, add all dependencies, click **Generate**
-2. Extract the downloaded zip into `accelerators/reference-service/`
-3. Delete the nested `reference-service/settings.gradle.kts` that was generated — only the root one should exist in a multi-project build
+2. Make sure **Gradle - Kotlin** is selected (not Gradle - Groovy) — Kotlin DSL is the default and is type-safe
+3. Extract the downloaded zip into `accelerators/reference-service/`
+4. Delete the nested `reference-service/settings.gradle.kts` that was generated — only the root one should exist in a multi-project build
 
 #### Option B — IntelliJ IDEA Ultimate (recommended if already open in IntelliJ)
 
@@ -170,12 +171,14 @@ Faster — creates the module directly inside the existing workspace with no fil
 1. Open the `accelerators/` workspace in IntelliJ Ultimate
 2. **File → New → Module**
 3. Select **Spring Initializr** from the left panel
-4. Fill in the same fields from the table above; set **Module SDK** to Java 21
+4. Fill in the same fields from the table above; set **Module SDK** to Java 21; ensure **Gradle - Kotlin** is selected
 5. Add all the same dependencies on the next screen
 6. Set the module location to `accelerators/reference-service/` and click **Finish**
 7. IntelliJ creates the module and runs Gradle sync automatically
 8. If IntelliJ generated a `settings.gradle.kts` inside `reference-service/`, delete it — only the root one is needed
 9. Verify the root `settings.gradle.kts` includes `reference-service` (IntelliJ usually adds it; add manually if not)
+
+> **Note — if Initializr generated `build.gradle` (Groovy DSL) by mistake:** delete it and replace with `build.gradle.kts` using Kotlin DSL. The root `settings.gradle.kts` is already Kotlin; mixing DSLs within a project is inconsistent.
 
 ---
 
@@ -188,12 +191,15 @@ rootProject.name = "accelerators"
 include("reference-service", "audit-library")
 ```
 
-### Step 3 — Add Caffeine cache dependency manually
+### Step 3 — Add missing dependencies manually
 
-Caffeine is not available on Initializr, so add it directly to `reference-service/build.gradle.kts`:
+Two dependencies are not available on Initializr; add them directly to `reference-service/build.gradle.kts`:
 
 ```kotlin
+// Caffeine — in-process cache provider
 implementation("com.github.ben-manes.caffeine:caffeine")
+// Redis client — available now, used in Phase 3 if swapping from Caffeine
+implementation("org.springframework.boot:spring-boot-starter-data-redis")
 ```
 
 **Two REST endpoints:**
