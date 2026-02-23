@@ -129,15 +129,15 @@ accelerators/
 Use the same configuration and dependency list regardless of which option you choose:
 
 
-| Field       | Value                 |
-| ----------- | --------------------- |
-| Project     | Gradle - Kotlin       |
-| Language    | Java                  |
-| Spring Boot | 3.4.x (latest stable) |
-| Group       | `com.accelerators`    |
-| Artifact    | `reference-service`   |
-| Packaging   | Jar                   |
-| Java        | 21                    |
+| Field       | Value                                 |
+| ----------- | ------------------------------------- |
+| Project     | Gradle - Kotlin                       |
+| Language    | Java                                  |
+| Spring Boot | 3.5.11 (latest stable as of Feb 2026) |
+| Group       | `com.siabotix`                        |
+| Artifact    | `reference-service`                   |
+| Packaging   | Jar                                   |
+| Java        | 21                                    |
 
 
 **Dependencies to add:**
@@ -207,11 +207,39 @@ implementation("com.github.ben-manes.caffeine:caffeine")
 - `GlobalExceptionHandler` catches `MethodArgumentNotValidException`, `ResourceNotFoundException`, and generic `Exception`
 - Uniform `ErrorResponse` record: `{ timestamp, status, error, message, path }`
 
-`**application.yml` baseline:**
+`**application.yml` for Phase 2 (full content):**
 
-- `server.port=8080`
-- `management.endpoints.web.exposure.include=health,info,prometheus,metrics`
-- `management.metrics.export.prometheus.enabled=true`
+```yaml
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  prometheus:
+    metrics:
+      export:
+        enabled: true   # Spring Boot 3.x property path (replaces 2.x management.metrics.export.prometheus)
+
+spring:
+  # Phase 2: DB and MongoDB deps are on the classpath but not yet configured.
+  # Exclude their auto-configurations so the app starts cleanly.
+  # Remove each exclusion in the phase where it is wired in.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration
+      - org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration
+      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+```
+
+**Removal schedule for autoconfigure exclusions:**
+
+- Phase 3 — remove `DataSource`, `HibernateJpa`, and `Flyway` exclusions when DB config is added
+- Phase 4 — remove `Mongo` exclusions when MongoDB URI is added for audit library
 
 ---
 
@@ -220,6 +248,35 @@ implementation("com.github.ben-manes.caffeine:caffeine")
 **Goal:** Real DB-backed GET endpoint with fast in-process caching.
 
 All dependencies for this phase (`spring-boot-starter-data-jpa`, `postgresql`, `flyway-core`, `spring-boot-starter-cache`) were already selected at `start.spring.io` during Phase 2. Only Caffeine was added manually to `build.gradle.kts`. No further dependency changes needed — this phase is purely configuration and code.
+
+**First step — remove the DB autoconfigure exclusions from `application.yml`** added in Phase 2:
+
+```yaml
+# Remove these three lines from spring.autoconfigure.exclude:
+- org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+- org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+- org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+```
+
+Then add the actual datasource config:
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/referencedb
+    username: postgres
+    password: ${POSTGRES_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=10m
+```
 
 **Flyway Migrations (`resources/db/migration/`):**
 
@@ -265,6 +322,20 @@ Service layer uses `@Cacheable("referenceValues")` on `getByType(String type)`. 
 
 **Goal:** Self-contained Gradle JAR that any microservice can import to get automatic API audit capture.
 
+**First step — remove the MongoDB autoconfigure exclusions from `reference-service/application.yml`** added in Phase 2, and add the actual MongoDB URI:
+
+```yaml
+# Remove these two lines from spring.autoconfigure.exclude (or remove the exclude block entirely if empty):
+- org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration
+- org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration
+
+# Add MongoDB connection:
+spring:
+  data:
+    mongodb:
+      uri: mongodb://root:${MONGO_ROOT_PASSWORD}@localhost:27017/auditdb?authSource=admin
+```
+
 **Library module: `audit-library`** — created from scratch by the agent (not via `start.spring.io`, which only supports Boot apps, not plain library modules).
 
 `**audit-library/build.gradle.kts` key dependencies:** `spring-boot-starter-aop` (includes spring-aop + AopAutoConfiguration), `spring-boot-starter-data-mongodb`, `spring-boot-starter-web` (compileOnly — provides `jakarta.servlet-api` needed by `HttpServletRequest` in AuditAspect)
@@ -279,7 +350,7 @@ plugins {
 }
 
 dependencyManagement {
-    imports { mavenBom("org.springframework.boot:spring-boot-dependencies:3.4.x") }
+    imports { mavenBom("org.springframework.boot:spring-boot-dependencies:3.5.11") }
 }
 
 dependencies {
@@ -316,7 +387,8 @@ dependencies {
   - Passes the complete `AuditRecord` to `AuditService.saveAsync(record)` — an `@Async` method — for non-blocking MongoDB write
   - **Never** access `RequestContextHolder` or `HttpServletRequest` inside any `@Async` method — these are thread-local and will be null on a background thread
 3. `**AuditService`** — thin service with a single `@Async` method that calls `AuditRepository.save(record)`; separating async from the aspect keeps the threading boundary explicit
-4. `**AuditAutoConfiguration**` — annotated with `@EnableAsync`; registered in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` so importing the JAR activates both auditing and async support without any host app changes
+  - **Spring Boot 3.5 note:** The auto-configured executor bean is now named `applicationTaskExecutor` only (`taskExecutor` alias was removed). Use plain `@Async` without a qualifier — Spring resolves `applicationTaskExecutor` automatically
+4. `**AuditAutoConfiguration`** — annotated with `@EnableAsync`; registered in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` so importing the JAR activates both auditing and async support without any host app changes
 
 **Usage in `reference-service`:**
 
@@ -342,7 +414,7 @@ publishing {
     publications {
         create<MavenPublication>("mavenJava") {
             from(components["java"])
-            groupId = "com.accelerators"
+            groupId = "com.siabotix"
             artifactId = "audit-library"
             version = "1.0.0"
         }
@@ -366,7 +438,7 @@ publishing {
 
 ```kotlin
 // replace: implementation(project(":audit-library"))
-implementation("com.accelerators:audit-library:1.0.0")
+implementation("com.siabotix:audit-library:1.0.0")
 ```
 
 **4. Add GitHub Packages as a repository** in the consuming service's `build.gradle.kts`:
@@ -401,10 +473,10 @@ The service block was pre-written in Phase 1 but commented out. Uncomment it in 
 ```dockerfile
 COPY opentelemetry-javaagent.jar /agents/otel-agent.jar
 ENV JAVA_TOOL_OPTIONS="-javaagent:/agents/otel-agent.jar"
-ENV OTEL_SERVICE_NAME="reference-service"
+ENV OTEL_SERVICE_NAME="reference-service"        # Spring Boot 3.5 reads this natively via spring.application.name fallback
 ENV OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4317"
 ENV OTEL_LOGS_EXPORTER="otlp"
-ENV OTEL_METRICS_EXPORTER="none"   # app metrics stay in Micrometer; Prometheus scrapes /actuator/prometheus directly
+ENV OTEL_METRICS_EXPORTER="none"                 # app metrics stay in Micrometer; Prometheus scrapes /actuator/prometheus directly
 ```
 
 **Traces → Tempo:** OTel agent auto-instruments Spring MVC, JDBC, MongoDB drivers. Spans exported via OTLP to collector → Tempo.
@@ -663,6 +735,6 @@ PGADMIN_PASSWORD=change-me
 
 - `audit-library` moves to its own repo
 - The `include("audit-library")` in `settings.gradle.kts` is removed
-- `reference-service` replaces `project(":audit-library")` with `"com.accelerators:audit-library:x.y.z"`
+- `reference-service` replaces `project(":audit-library")` with `"com.siabotix:audit-library:x.y.z"`
 - The monorepo root becomes an infrastructure-only repo (`docker-config/` + Gradle conventions)
 

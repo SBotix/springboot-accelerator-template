@@ -1,5 +1,5 @@
 allprojects {
-    group = "com.accelerators"
+    group = "com.siabotix"
     version = "0.0.1-SNAPSHOT"
 
     repositories {

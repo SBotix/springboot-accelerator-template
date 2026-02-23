@@ -17,9 +17,9 @@ alwaysApply: true
 ## Gradle
 - Use **Gradle Kotlin DSL** (`build.gradle.kts`) — never Groovy DSL (`build.gradle`)
 - Use the **Gradle wrapper** (`./gradlew`) for all build commands — never rely on the global `gradle` install
-- Java version: **21**. Spring Boot version: **3.4.x**
+- Java version: **21**. Spring Boot version: **3.5.11** (update to highest 3.5.x patch when starting new modules)
 - `reference-service` uses `org.springframework.boot` plugin; `audit-library` uses `java-library` plugin only
 
 ## Naming
-- Package root: `com.accelerators.<module>` (e.g. `com.accelerators.reference`, `com.accelerators.audit`)
+- Package root: `com.siabotix.<module>` (e.g. `com.siabotix.reference`, `com.siabotix.audit`)
 - Config files: `application.yml` — never `application.properties`
