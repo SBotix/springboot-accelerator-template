@@ -5,9 +5,19 @@ global:
 scrape_configs:
 
   # Spring Boot reference-service — Micrometer Prometheus endpoint
+  #
+  # Two modes — only one target should be active at a time:
+  #   Hybrid mode (app runs locally, infra in Docker):
+  #     host.docker.internal resolves to the macOS/Windows host from inside Docker Desktop
+  #   Full Docker mode (app also in Docker Compose, Phase 5 complete):
+  #     reference-service is the Docker container hostname on accelerators-net
+  #
+  # Current: hybrid mode — app runs locally via bootRun or run-local-otel.sh
+  # Switch to full Docker mode: replace host.docker.internal:8080 with reference-service:8080
   - job_name: 'reference-service'
     static_configs:
-      - targets: ['reference-service:8080']
+      - targets: ['host.docker.internal:8080']   # hybrid mode: app runs locally
+      # - targets: ['reference-service:8080']     # full Docker mode: uncomment when app is containerised
     metrics_path: /actuator/prometheus
     scrape_interval: 10s
 

@@ -195,33 +195,41 @@ services:
     networks:
       - accelerators-net
 
-  # ── Application (enabled in Phase 5 after Dockerfile is created) ─────────────
-  # reference-service:
-  #   build:
-  #     context: ../reference-service
-  #     dockerfile: Dockerfile
-  #   container_name: reference-service
-  #   ports:
-  #     - "8080:8080"
-  #   environment:
-  #     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/referencedb
-  #     SPRING_DATASOURCE_USERNAME: postgres
-  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-  #     SPRING_DATA_MONGODB_URI: mongodb://root:${MONGO_ROOT_PASSWORD}@mongodb:27017/auditdb?authSource=admin
-  #     SPRING_DATA_REDIS_HOST: redis
-  #     SPRING_DATA_REDIS_PORT: 6379
-  #     SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
-  #     JAVA_TOOL_OPTIONS: "-javaagent:/agents/otel-agent.jar"
-  #     OTEL_SERVICE_NAME: reference-service
-  #     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
-  #     OTEL_LOGS_EXPORTER: otlp
-  #     OTEL_METRICS_EXPORTER: none
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     mongodb:
-  #       condition: service_healthy
-  #     otel-collector:
-  #       condition: service_started
-  #   networks:
-  #     - accelerators-net
+  # ── Application ───────────────────────────────────────────────────────────────
+  # Prerequisites before docker compose up:
+  #   1. cd reference-service && ./download-otel-agent.sh
+  #   2. ./gradlew :reference-service:bootJar
+  reference-service:
+    build:
+      context: ../reference-service
+      dockerfile: Dockerfile
+    container_name: reference-service
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod          # activates Logstash JSON encoder → Loki parses structured logs
+      # Phase 3 — remove DB autoconfigure exclusions from application.yaml before enabling these:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/referencedb
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      # Phase 4 — remove MongoDB autoconfigure exclusions from application.yaml before enabling:
+      SPRING_DATA_MONGODB_URI: mongodb://root:${MONGO_ROOT_PASSWORD}@mongodb:27017/auditdb?authSource=admin
+      # Phase 3 (Redis swap) — remove Redis autoconfigure exclusions from application.yaml before enabling:
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # OTel agent — JAVA_TOOL_OPTIONS is already set in the Dockerfile; these configure where it ships data
+      OTEL_SERVICE_NAME: reference-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc     # agent defaults to http/protobuf (port 4318); override to grpc for port 4317
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none           # app metrics stay in Micrometer; Prometheus scrapes /actuator/prometheus
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    networks:
+      - accelerators-net

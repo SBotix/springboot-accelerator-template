@@ -227,7 +227,8 @@ client/      — CorrelationIdFeignInterceptor, FeignErrorDecoder (FUTURE stubs)
 security/    — AppAuthenticationEntryPoint, AppAccessDeniedHandler (FUTURE stubs)
 ```
 
-**`ErrorCode` enum** — central registry with HTTP status + internal code per category:
+`**ErrorCode` enum** — central registry with HTTP status + internal code per category:
+
 - `ERR_1xxx` — Business rule violations (422/409)
 - `ERR_2xxx` — Not found (404)
 - `ERR_3xxx` — Validation (400)
@@ -235,23 +236,27 @@ security/    — AppAuthenticationEntryPoint, AppAccessDeniedHandler (FUTURE stu
 - `ERR_5xxx` — Infrastructure: DB, cache, downstream (500/502/503/504)
 
 **Exception hierarchy:**
+
 - `BaseApplicationException` (abstract) — carries `ErrorCode`, client-safe message, metadata map; fluent `.withMeta(key, value)` builder; metadata is logged but never sent to client
 - `NotFoundException` — 404; factory methods `forEntity(name, id)` and `forField(name, field, value)`
 - `BusinessException` — 422/409 for all domain rule violations
 - `DownstreamException` — 502/503/504; stub only until Feign client is added
 
-**`ApiError` model** — immutable record with 9 fields:
+`**ApiError` model** — immutable record with 9 fields:
+
 - Always present: `timestamp` (ISO-8601 UTC), `status`, `error`, `code` (e.g. `ERR_2001`), `message` (client-safe), `path`, `correlationId`
 - Conditional: `clientRefId` (omitted entirely — not null — when `X-Client-Ref-ID` header absent), `fieldErrors` (omitted when not validation error), `retryable` (only for transient failures)
 
-**`CorrelationIdFilter`** (`OncePerRequestFilter`):
+`**CorrelationIdFilter`** (`OncePerRequestFilter`):
+
 - Resolve `X-Correlation-ID`: read from header → fallback to `X-Request-ID` → generate UUID v4
 - Read `X-Client-Ref-ID` as-is (pass-through only, never generated server-side)
 - Set both in `MDC` (`correlationId`, `clientRefId`) and as request attributes
 - Echo `X-Correlation-ID` in the response header on every response (success and error)
 - Clear both MDC values in `finally` block to prevent thread pool leakage
 
-**`GlobalExceptionHandler`** — `@RestControllerAdvice(basePackages = "com.siabotix.referenceservice")`:
+`**GlobalExceptionHandler**` — `@RestControllerAdvice(basePackages = "com.siabotix.referenceservice")`:
+
 - Scoped to exclude Spring Actuator controllers — prevents intercepting `/actuator/prometheus`, `/actuator/health`
 - Extends `ResponseEntityExceptionHandler`
 - Explicit `@ExceptionHandler` for: `NotFoundException` (404), `BusinessException` (422/409), `ConstraintViolationException` (400 + `fieldErrors`), `MethodArgumentTypeMismatchException` (400 — **dangerous**: default Spring behaviour returns 500 for wrong path variable type**)
@@ -259,11 +264,13 @@ security/    — AppAuthenticationEntryPoint, AppAccessDeniedHandler (FUTURE stu
 - Catch-all `Exception` (500, full stack trace at ERROR level only)
 - All handlers read `correlationId` and `clientRefId` from **request attributes** (not MDC) for reliability in edge cases
 
-**`AppErrorController`** — implements Spring Boot's `ErrorController`:
+`**AppErrorController`** — implements Spring Boot's `ErrorController`:
+
 - Final safety net for errors that bypass `@RestControllerAdvice` (e.g. no handler found, 404 from servlet container before dispatcher)
 - Returns standard `ApiError` with 404 or 500
 
-**`logback-spring.xml`**:
+`**logback-spring.xml**`:
+
 - `dev` Spring profile — human-readable console: `[timestamp] [correlationId] [clientRefId] LEVEL logger - message`
 - `prod` Spring profile — Logstash JSON encoder (placeholder; activated in Phase 5 via `SPRING_PROFILES_ACTIVE=prod`)
 
@@ -387,12 +394,14 @@ Service layer uses `@Cacheable("referenceValues")` on `getByType(String type)`. 
 **Error Handling additions for Phase 3:**
 
 DB layer — wrap at the service boundary, never let JPA/Hibernate exceptions reach the controller:
+
 - `DataIntegrityViolationException` (duplicate key) → `BusinessException(ErrorCode.DUPLICATE_RESOURCE)` → 409
 - `OptimisticLockingFailureException` (concurrent update) → `BusinessException` with `retryable: true`
 - `TransactionSystemException` (rollback) → 500, log at ERROR with full stack trace
 - Always use `findById()` + explicit `Optional` handling → `NotFoundException`; never use `getById()` (throws `EntityNotFoundException` which is harder to control)
 
 Cache layer — treat cache as an optimisation, never a source of truth:
+
 - Cache miss: not an error; fetch from DB, repopulate cache, log at DEBUG
 - Cache read/write/evict failure: catch `RuntimeException` from cache operations, log at WARN, degrade gracefully (proceed to DB); never propagate cache failure to the client
 
@@ -475,6 +484,7 @@ dependencies {
 `AuditService.saveAsync()` runs on a background thread. Without explicit MDC copying, `correlationId` and `clientRefId` will be blank in all audit log lines.
 
 Implement `AsyncConfig` in `reference-service/config/`:
+
 - Extends `AsyncConfigurerSupport`, annotated with `@Configuration` and `@EnableAsync`
 - Overrides `getAsyncExecutor()` to return a `ThreadPoolTaskExecutor` wrapped with a `TaskDecorator`
 - `TaskDecorator` copies the full MDC snapshot from the calling thread to the child thread before execution, then restores and clears it in a `finally` block

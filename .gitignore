@@ -20,6 +20,10 @@ out/
 Thumbs.db
 ehthumbs.db
 
+# ── OTel Java agent — downloaded on first run by run-local-otel.sh ───────────
+# The Dockerfile downloads it during docker build (no local file needed for Docker mode)
+reference-service/.agents/
+
 # ── Secrets — never commit; use .env files ────────────────────────────────────
 .env
 docker-config/.env
