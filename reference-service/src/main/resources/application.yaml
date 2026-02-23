@@ -1,3 +1,30 @@
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  prometheus:
+    metrics:
+      export:
+        enabled: true   # Spring Boot 3.x property path (replaces 2.x management.metrics.export.prometheus)
+
 spring:
   application:
     name: reference-service
+  # Phase 2: DB, MongoDB and Redis deps are on the classpath but not yet configured.
+  # Exclude their auto-configurations so the app starts cleanly.
+  # Remove each exclusion in the phase where it is wired in:
+  #   Phase 3 — remove DataSource, HibernateJpa, Flyway (and Redis if switching from Caffeine)
+  #   Phase 4 — remove Mongo exclusions when MongoDB URI is added for audit library
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration
+      - org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration

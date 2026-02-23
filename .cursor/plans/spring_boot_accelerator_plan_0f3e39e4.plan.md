@@ -146,6 +146,7 @@ Use the same configuration and dependency list regardless of which option you ch
 
 - `Spring Web` — REST API support
 - `Spring Boot Actuator` — health, metrics, `/actuator/prometheus` endpoint
+- `Micrometer Prometheus Registry` (`micrometer-registry-prometheus`, `runtimeOnly`) — registers the `/actuator/prometheus` scrape endpoint; not available on Initializr as a named dep, add manually to `build.gradle.kts`
 - `Validation` — `@Valid`, `@NotBlank` etc. on request bodies
 - `Lombok` — boilerplate reduction
 - `Spring Data JPA` — ORM layer (added now, wired in Phase 3)
