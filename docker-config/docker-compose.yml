@@ -224,6 +224,7 @@ services:
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc     # agent defaults to http/protobuf (port 4318); override to grpc for port 4317
       OTEL_LOGS_EXPORTER: otlp
       OTEL_METRICS_EXPORTER: none           # app metrics stay in Micrometer; Prometheus scrapes /actuator/prometheus
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_CAPTURE_MDC_ATTRIBUTES: "*"   # capture MDC (correlationId, clientRefId) as OTLP log attributes
     depends_on:
       postgres:
         condition: service_healthy

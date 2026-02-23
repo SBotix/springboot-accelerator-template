@@ -46,6 +46,7 @@ export OTEL_SERVICE_NAME="reference-service"
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4317"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"   # agent defaults to http/protobuf (port 4318); override to grpc for port 4317
 export OTEL_LOGS_EXPORTER="otlp"
+export OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_CAPTURE_MDC_ATTRIBUTES="*"   # capture MDC (correlationId, clientRefId) as OTLP log attributes
 export OTEL_METRICS_EXPORTER="none"     # Prometheus scrapes /actuator/prometheus directly
 export SPRING_PROFILES_ACTIVE="local"   # human-readable console logs; OTel agent ships to Loki
 
