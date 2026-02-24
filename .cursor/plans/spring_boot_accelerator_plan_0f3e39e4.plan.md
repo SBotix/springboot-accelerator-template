@@ -255,7 +255,7 @@ security/    — AppAuthenticationEntryPoint, AppAccessDeniedHandler (FUTURE stu
 - Echo `X-Correlation-ID` in the response header on every response (success and error)
 - Clear both MDC values in `finally` block to prevent thread pool leakage
 
-`**GlobalExceptionHandler**` — `@RestControllerAdvice(basePackages = "com.siabotix.referenceservice")`:
+`**GlobalExceptionHandler`** — `@RestControllerAdvice(basePackages = "com.siabotix.referenceservice")`:
 
 - Scoped to exclude Spring Actuator controllers — prevents intercepting `/actuator/prometheus`, `/actuator/health`
 - Extends `ResponseEntityExceptionHandler`
@@ -269,7 +269,7 @@ security/    — AppAuthenticationEntryPoint, AppAccessDeniedHandler (FUTURE stu
 - Final safety net for errors that bypass `@RestControllerAdvice` (e.g. no handler found, 404 from servlet container before dispatcher)
 - Returns standard `ApiError` with 404 or 500
 
-`**logback-spring.xml**`:
+`**logback-spring.xml`**:
 
 - `dev` Spring profile — human-readable console: `[timestamp] [correlationId] [clientRefId] LEVEL logger - message`
 - `prod` Spring profile — Logstash JSON encoder (placeholder; activated in Phase 5 via `SPRING_PROFILES_ACTIVE=prod`)
