@@ -7,15 +7,21 @@ todos:
     status: completed
   - id: phase2-service
     content: "Phase 2: Scaffold reference-service Spring Boot project with GET/POST endpoints and GlobalExceptionHandler ControllerAdvice"
-    status: pending
+    status: completed
+  - id: phase5-otel
+    content: "Phase 5: Add OTel Java agent to Dockerfile, configure env vars for Tempo/Loki/Prometheus, provision Grafana dashboards"
+    status: completed
+  - id: phase3-db
+    content: "Phase 3: PostgreSQL + Flyway migrations (4 tables), 14-endpoint API, Caffeine caching, OWASP access logging"
+    status: completed
+  - id: phase6a-security
+    content: "Phase 6a: JWT security foundation, IAM authorization filter with Feign client, FAIL_CLOSED, mock IAM, Postman collection"
+    status: completed
   - id: phase4-audit-lib
     content: "Phase 4: Build audit-library Gradle module with @AuditCapture annotation, AuditAspect (AOP), AuditRecord MongoDB document, and Spring Boot auto-configuration"
     status: pending
-  - id: phase3-db
-    content: "Phase 3: Add JPA + Flyway migrations (2 tables), seed data, Caffeine cache config, and wire DB reads to GET endpoint"
-    status: pending
-  - id: phase5-otel
-    content: "Phase 5: Add OTel Java agent to Dockerfile, configure env vars for Tempo/Loki/Prometheus, provision Grafana dashboards"
+  - id: phase6b-opa
+    content: "Phase 6b: OPA + External Authorization Service + Redis authorization cache + Resilience4j circuit breaker"
     status: pending
 isProject: false
 ---
@@ -672,6 +678,56 @@ ENV OTEL_METRICS_EXPORTER="none"                 # app metrics stay in Micromete
 
 ---
 
+## Phase 6a — JWT Security Foundation ✅ COMPLETED
+
+**Goal:** Secure all API endpoints with JWT authentication and IAM-based authorization with data-level filtering.
+
+Detailed plans: `security_foundation_plan_ac631cdd.plan.md` and `iam_authorization_filter_plan_8fec0d17.plan.md`
+
+### What Was Implemented
+
+**JWT Authentication:**
+- `SecurityConfig` — stateless filter chain, JWT resource server, public endpoint whitelist
+- `SecurityProperties` — externalized config for JWT (issuer, JWK, audience, local HMAC secret), CORS, IAM base URL
+- `AppAuthenticationEntryPoint` (401) and `AppAccessDeniedHandler` (403) — consistent `ApiError` JSON with correlation IDs
+- `application-local.yaml` — HMAC-SHA256 symmetric key for local/dev JWT validation
+- `generate-local-jwt.sh` — script to generate test tokens for Postman
+
+**IAM Authorization:**
+- `IamAuthorizationFilter` — Spring Security filter that calls IAM API per request, enforces endpoint permissions (editAccess/viewOnlyAccess) based on HTTP method, FAIL_CLOSED for null/empty/malformed responses
+- `IamFeignClient` — Feign client for IAM API with `CorrelationIdFeignInterceptor` (forwards tracing + auth headers) and `FeignErrorDecoder`
+- `IamAuthorizationResponse` — response model with resource inclusion/exclusion filtering and `isResourceFilterValid()` validation
+- `MockIamController` — local mock IAM endpoint loading user data from `config/mock/iam-users.json`, active on `local`/`dev` profiles
+- `ReferenceService` data filtering — `filterValuesByResource()`, `filterTypesByResource()`, `filterGroupedByResource()`, `checkTypeAllowed()`
+- `SecurityContextHolder` wired to `createdBy`/`updatedBy` audit fields
+
+**Tooling:**
+- Postman collection (38 requests) in `reference-service/postman/` covering security, error handling, CRUD, and bulk endpoints
+- 11 pre-generated JWT tokens (30-day expiry) for admin, editor, viewer, default user, and 4 FAIL_CLOSED scenarios
+
+### Dependencies Added
+- `spring-boot-starter-security`
+- `spring-boot-starter-oauth2-resource-server`
+- `spring-cloud-starter-openfeign` (with Spring Cloud BOM 2025.0.1)
+
+---
+
+## Phase 6b — OPA + External Authorization (FUTURE)
+
+**Goal:** Replace the simple IAM filter with OPA policy evaluation, external authorization service, Redis auth cache, and Resilience4j circuit breaker.
+
+**Scope (not yet implemented):**
+- OPA container in Docker Compose for policy evaluation
+- External Authorization Service mock
+- Redis authorization cache (TTL-based)
+- OPA evaluation client with Resilience4j circuit breaker
+- `AuthorizationResolutionFilter` replacing `IamAuthorizationFilter`
+- Authorization observability metrics
+
+Detailed plan: `phase_6_security_implementation_plan.md` (sections on OPA, Redis, Resilience4j)
+
+---
+
 ## Dependency Decision Summary
 
 
@@ -689,11 +745,13 @@ ENV OTEL_METRICS_EXPORTER="none"                 # app metrics stay in Micromete
 
 ## Implementation Order
 
-1. Phase 1 — `docker-config/` folder: Docker Compose + all service config files (infra works independently)
-2. Phase 2 — Service skeleton: Gradle multi-project root + `reference-service` with endpoints + error handler
-3. Phase 4 — `audit-library` Gradle module (standalone `./gradlew :audit-library:build`, unit-testable)
-4. Phase 3 — PostgreSQL + Flyway + Caching (wired into `reference-service`)
-5. Phase 5 — OTel agent + Grafana dashboards (layered on top of working service)
+1. ~~Phase 1 — `docker-config/` folder: Docker Compose + all service config files (infra works independently)~~ **DONE**
+2. ~~Phase 2 — Service skeleton: Gradle multi-project root + `reference-service` with endpoints + error handler~~ **DONE**
+3. ~~Phase 5 — OTel agent + Grafana dashboards (prioritised early for end-to-end observability validation)~~ **DONE**
+4. ~~Phase 3 — PostgreSQL + Flyway + Caching + 14-endpoint API + OWASP access logging~~ **DONE**
+5. ~~Phase 6a — JWT Security Foundation + IAM Authorization Filter + Feign Client + Postman collection~~ **DONE**
+6. **Phase 4 — `audit-library` Gradle module (AOP + MongoDB)** ← NEXT
+7. Phase 6b — OPA + External Authorization Service + Redis Auth Cache + Resilience4j
 
 ---
 

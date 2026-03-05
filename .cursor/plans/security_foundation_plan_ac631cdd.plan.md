@@ -4,7 +4,7 @@ overview: Review the Phase 6 security plan, integrate it into the main accelerat
 todos:
   - id: review-update-main-plan
     content: Update spring_boot_accelerator_plan to add Phase 6a/6b sections, correct implementation order, and mark completed phases
-    status: pending
+    status: completed
   - id: step1-deps
     content: "Step 1: Add spring-boot-starter-security and spring-boot-starter-oauth2-resource-server to build.gradle.kts"
     status: completed
