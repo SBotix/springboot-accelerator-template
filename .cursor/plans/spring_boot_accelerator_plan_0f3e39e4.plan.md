@@ -314,96 +314,165 @@ spring:
 
 ## Phase 3 — PostgreSQL + Flyway + Caffeine Caching
 
-**Goal:** Real DB-backed GET endpoint with fast in-process caching.
+**Goal:** Replace the Phase 2 in-memory stub with real DB-backed reads/writes and fast in-process Caffeine caching.
 
-All dependencies for this phase (`spring-boot-starter-data-jpa`, `postgresql`, `flyway-core`, `spring-boot-starter-cache`) were already selected at `start.spring.io` during Phase 2. Only Caffeine was added manually to `build.gradle.kts`. No further dependency changes needed — this phase is purely configuration and code.
+All dependencies for this phase (`spring-boot-starter-data-jpa`, `postgresql`, `flyway-core`, `spring-boot-starter-cache`, `com.github.ben-manes.caffeine:caffeine`) are already on the classpath from Phase 2. This phase is purely configuration and code.
 
-**First step — remove the DB autoconfigure exclusions from `application.yml`** added in Phase 2:
+Detailed step-by-step implementation is in the separate plan: `phase3_implementation_plan_<id>.plan.md`
+
+---
+
+### Config unlock — `application.yaml`
+
+Remove three exclusions added in Phase 2:
 
 ```yaml
-# Remove these three lines from spring.autoconfigure.exclude:
+# Delete these from spring.autoconfigure.exclude:
 - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
 - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
 - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
 ```
 
-Then add the actual datasource config:
+Add datasource + JPA + Flyway + cache config (use env-var fallback so Docker env vars override without a separate profile):
 
 ```yaml
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/referencedb
-    username: postgres
-    password: ${POSTGRES_PASSWORD}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/referencedb}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:${POSTGRES_PASSWORD}}
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: validate        # Flyway owns the schema; JPA only validates
     show-sql: false
+    open-in-view: false         # prevent lazy-load anti-pattern
   flyway:
     enabled: true
+    locations: classpath:db/migration
   cache:
     type: caffeine
     caffeine:
       spec: maximumSize=500,expireAfterWrite=10m
 ```
 
-**Flyway Migrations (`resources/db/migration/`):**
+---
 
-- `V1__create_reference_tables.sql` — creates two tables:
-  - `reference_type (id, code VARCHAR UNIQUE, name, created_at)`
-  - `reference_value (id, type_id FK, code, name, display_order, active)`
-- `V2__seed_reference_data.sql` — inserts sample rows (COUNTRY, STATUS dropdowns)
+### Flyway Migrations
 
-**JPA Entities + Repositories:**
+Three migrations run in order on startup:
 
-- `ReferenceType` entity, `ReferenceValue` entity with `@ManyToOne`
-- `ReferenceValueRepository` with `findByTypeCode(String typeCode)`
 
-**Caching — Caffeine via Spring Boot externalized config:**
+| File                              | Purpose                                                             |
+| --------------------------------- | ------------------------------------------------------------------- |
+| `V1__create_reference_tables.sql` | Creates `reference_type` and `reference_value` with full column set |
+| `V2__seed_reference_data.sql`     | Seeds internal types (COUNTRY, STATUS, GENDER) and NCPDP D.0 types  |
+| `V3__views_functions_indexes.sql` | Creates views, lookup functions, indexes, and `updated_at` trigger  |
 
-Caffeine is chosen over the default `ConcurrentHashMap` cache because it provides TTL eviction, size limits, and statistics. No `CacheManager` bean is needed — Spring Boot auto-configures it from `application.yml`:
 
-```yaml
-spring:
-  cache:
-    type: caffeine
-    caffeine:
-      spec: maximumSize=500,expireAfterWrite=10m
+`**reference_type` columns:** `id`, `code` (UNIQUE), `name`, `description`, `tooltip`, `external_system`, `external_version`, `active`, `display_order`, audit (`created_at/by`, `updated_at/by`)
+
+`**reference_value` columns:** `id`, `type_id` (FK), `code`, `name`, `description`, `tooltip`, `category`, `external_code`, `metadata` (JSONB), `display_order`, `active`, `effective_from` (DATE), `effective_to` (DATE), audit columns
+
+The `updated_at` column is maintained automatically by a DB trigger (`fn_set_updated_at`) — the Java layer never sets it.
+
+---
+
+### JPA Entities
+
+Both entities updated to mirror every V1 column:
+
+`**ReferenceType`** — maps `reference_type` (all 14 columns). `updatedAt` is `insertable=false, updatable=false` because the DB trigger owns it.
+
+`**ReferenceValue`** — maps `reference_value` (all 17 columns). `metadata` mapped as `Map<String, Object>` using Hibernate 6 native JSON support:
+
+```java
+@JdbcTypeCode(SqlTypes.JSON)
+@Column(columnDefinition = "jsonb")
+private Map<String, Object> metadata;
 ```
 
-Migrating to Redis requires only a config change — zero Java code changes (`spring-boot-starter-data-redis` is already on the classpath from Phase 2):
+`effectiveFrom` / `effectiveTo` mapped as `LocalDate`.
 
-1. Remove the two Redis exclusions from `spring.autoconfigure.exclude` in `application.yml`
-2. Swap the cache block:
+---
+
+### Repositories
+
+`**ReferenceValueRepository**` — replaces the derived query with a JPQL `@Query` to include date-window filtering (derived queries cannot express `IS NULL OR field <= CURRENT_DATE`):
+
+```java
+@Query("""
+    SELECT rv FROM ReferenceValue rv JOIN rv.type rt
+    WHERE rt.code = :typeCode
+      AND rv.active = true AND rt.active = true
+      AND (rv.effectiveFrom IS NULL OR rv.effectiveFrom <= CURRENT_DATE)
+      AND (rv.effectiveTo   IS NULL OR rv.effectiveTo   >= CURRENT_DATE)
+    ORDER BY rv.displayOrder, rv.code
+""")
+List<ReferenceValue> findActiveByTypeCode(@Param("typeCode") String typeCode);
+```
+
+`**ReferenceTypeRepository**` — `findByCode(String code)` and `existsByCode(String code)` (unchanged interface, stub removed).
+
+---
+
+### DTOs
+
+`**ReferenceValueDto**` — extended record to expose new fields for Angular:
+`id`, `typeCode`, `code`, `name`, `description`, `tooltip`, `category`, `externalCode`, `metadata`, `displayOrder`, `active`
+
+`**CreateReferenceRequest**` — extended with optional new fields:
+`description`, `tooltip`, `category`, `metadata` (as `Map<String, Object>`)
+
+---
+
+### Service — Replace Stub
+
+`ReferenceService` stub replaced with real DB calls:
+
+- `getByType(typeCode)` → `referenceValueRepository.findActiveByTypeCode(typeCode)` → map to DTO list. Throws `NotFoundException` if the type doesn't exist.
+- `create(request)` → validate type exists → check duplicate with `existsByType_CodeAndCode` → save `ReferenceValue` → evict cache → return DTO.
+
+`@Cacheable("referenceValues")` and `@CacheEvict` annotations remain unchanged.
+
+---
+
+### Caching — Caffeine
+
+No `CacheManager` bean needed. Spring Boot auto-configures Caffeine from `spring.cache.caffeine.spec`.
+
+**Redis migration path** (zero Java code changes):
+
+1. Remove Redis exclusions from `spring.autoconfigure.exclude`
+2. Swap cache block:
 
 ```yaml
 spring:
   cache:
-    type: redis           # was: caffeine — remove the caffeine.spec line
+    type: redis
   data:
     redis:
-      host: localhost     # Docker Compose (Phase 5): use "redis"
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: 6379
       password: ${REDIS_PASSWORD}
 ```
 
 > Redis is already running in Docker at `localhost:6379`. Use RedisInsight at `http://localhost:5540` to inspect cached keys.
 
-Service layer uses `@Cacheable("referenceValues")` on `getByType(String type)`. No `CacheConfig.java` class is needed.
+---
 
-**Error Handling additions for Phase 3:**
+### Error Handling additions for Phase 3
 
-DB layer — wrap at the service boundary, never let JPA/Hibernate exceptions reach the controller:
+DB layer — wrap at the service boundary:
 
-- `DataIntegrityViolationException` (duplicate key) → `BusinessException(ErrorCode.DUPLICATE_RESOURCE)` → 409
-- `OptimisticLockingFailureException` (concurrent update) → `BusinessException` with `retryable: true`
-- `TransactionSystemException` (rollback) → 500, log at ERROR with full stack trace
-- Always use `findById()` + explicit `Optional` handling → `NotFoundException`; never use `getById()` (throws `EntityNotFoundException` which is harder to control)
+- `DataIntegrityViolationException` → `BusinessException(ErrorCode.DUPLICATE_RESOURCE)` → 409
+- `OptimisticLockingFailureException` → `BusinessException` with `retryable: true`
+- `TransactionSystemException` → 500, log at ERROR with full stack trace
+- Always `findById()` + explicit `Optional` → `NotFoundException`; never `getById()`
 
-Cache layer — treat cache as an optimisation, never a source of truth:
+Cache layer — treat as optimisation, never source of truth:
 
-- Cache miss: not an error; fetch from DB, repopulate cache, log at DEBUG
-- Cache read/write/evict failure: catch `RuntimeException` from cache operations, log at WARN, degrade gracefully (proceed to DB); never propagate cache failure to the client
+- Cache miss: not an error; fetch from DB, repopulate, log at DEBUG
+- Cache failure: catch `RuntimeException`, log at WARN, degrade gracefully to DB; never propagate to client
 
 ---
 

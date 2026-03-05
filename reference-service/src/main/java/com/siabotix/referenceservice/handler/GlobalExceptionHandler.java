@@ -8,12 +8,17 @@ import com.siabotix.referenceservice.model.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import org.apache.catalina.connector.ClientAbortException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.jpa.JpaSystemException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -63,7 +68,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         log.warn("Business rule violation [{}] path={} meta={}",
                 ex.getErrorCode().getCode(), request.getRequestURI(), ex.getMeta());
 
-        return buildResponse(ex.getErrorCode(), ex.getMessage(), request, null, null);
+        // OPTIMISTIC_LOCK_CONFLICT is safe to retry — signal the client explicitly
+        boolean retryable = ex.getErrorCode() == ErrorCode.OPTIMISTIC_LOCK_CONFLICT;
+        return buildResponse(ex.getErrorCode(), ex.getMessage(), request, null, retryable ? true : null);
     }
 
     // ── Validation exceptions ─────────────────────────────────────────────────
@@ -196,6 +203,68 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ApiError body = buildApiError(ErrorCode.UNSUPPORTED_MEDIA_TYPE, message,
                 getPath(request), getCorrelationId(request), getClientRefId(request), null, null);
         return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(body);
+    }
+
+    // ── Database / persistence exceptions (Phase 3) ───────────────────────────
+
+    /**
+     * Unique constraint or FK violation from the DB layer.
+     * Translated to 409 Conflict with DUPLICATE_RESOURCE code.
+     * The service layer already checks for duplicates before saving, so this handler
+     * is the safety net for race conditions between the check and the INSERT.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex,
+                                                         HttpServletRequest request) {
+        log.warn("Data integrity violation [{}] path={} cause={}",
+                ErrorCode.DUPLICATE_RESOURCE.getCode(), request.getRequestURI(),
+                ex.getMostSpecificCause().getMessage());
+
+        return buildResponse(ErrorCode.DUPLICATE_RESOURCE,
+                "The request conflicts with existing data. A duplicate value may already exist.",
+                request, null, null);
+    }
+
+    /**
+     * Concurrent update detected (requires {@code @Version} on entity — added in a future phase).
+     * Translated to 409 Conflict with {@code retryable = true} so clients know to back off and retry.
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> handleOptimisticLock(OptimisticLockingFailureException ex,
+                                                          HttpServletRequest request) {
+        log.warn("Optimistic lock conflict [{}] path={}",
+                ErrorCode.OPTIMISTIC_LOCK_CONFLICT.getCode(), request.getRequestURI());
+
+        return buildResponse(ErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                "Concurrent update detected. Please fetch the latest version and retry.",
+                request, null, true);
+    }
+
+    /**
+     * Wraps constraint violations that surface only at transaction commit
+     * (e.g. {@code @NotNull} validated by Hibernate Validator on flush).
+     * These indicate a programming error or malformed input that slipped past
+     * Bean Validation — mapped to 500 so they appear in ERROR dashboards.
+     */
+    @ExceptionHandler({TransactionSystemException.class, JpaSystemException.class})
+    public ResponseEntity<ApiError> handleTransactionSystem(RuntimeException ex,
+                                                             HttpServletRequest request) {
+        log.error("Transaction / JPA system error path={}", request.getRequestURI(), ex);
+
+        return buildResponse(ErrorCode.DATABASE_ERROR,
+                "A database error occurred. Please try again later.", request, null, null);
+    }
+
+    /**
+     * Client disconnected mid-response (e.g. browser tab closed, mobile network drop).
+     * Not an application error — logged at DEBUG to suppress alert noise.
+     */
+    @ExceptionHandler(ClientAbortException.class)
+    public ResponseEntity<ApiError> handleClientAbort(ClientAbortException ex,
+                                                       HttpServletRequest request) {
+        log.debug("Client aborted connection path={}", request.getRequestURI());
+        // No response body — the client is gone; the container will ignore this anyway
+        return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
     }
 
     // ── Catch-all ─────────────────────────────────────────────────────────────

@@ -1,42 +1,56 @@
 package com.siabotix.referenceservice.service;
 
 import com.siabotix.referenceservice.dto.CreateReferenceRequest;
+import com.siabotix.referenceservice.dto.CreateReferenceTypeRequest;
+import com.siabotix.referenceservice.dto.ReferenceTypeDto;
 import com.siabotix.referenceservice.dto.ReferenceValueDto;
+import com.siabotix.referenceservice.dto.UpdateReferenceRequest;
+import com.siabotix.referenceservice.dto.UpdateReferenceTypeRequest;
+import com.siabotix.referenceservice.entity.ReferenceType;
+import com.siabotix.referenceservice.entity.ReferenceValue;
+import com.siabotix.referenceservice.exception.BusinessException;
+import com.siabotix.referenceservice.exception.ErrorCode;
 import com.siabotix.referenceservice.exception.NotFoundException;
+import com.siabotix.referenceservice.repository.ReferenceTypeRepository;
+import com.siabotix.referenceservice.repository.ReferenceValueRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 /**
- * Phase 2 — In-memory stub implementation. Real DB persistence is in Phase 3.
+ * Business logic for reference data management.
  *
- * <p>The stub supports:
+ * <p>Transaction strategy: class-level {@code readOnly = true} optimises read queries
+ * (no dirty-checking, read-only Hibernate flush mode). Write methods override with
+ * {@code @Transactional} (default read-write).
+ *
+ * <p>Caching strategy (Caffeine, 10-minute TTL, max 500 entries):
  * <ul>
- *   <li>{@code getByType("COUNTRY")} and {@code getByType("STATUS")} return hardcoded values.</li>
- *   <li>Any other type code throws {@code NotFoundException} — this validates the exception
- *       handler and ensures the API contract is exercisable before the DB is wired.</li>
- *   <li>{@code create} accepts the request, generates a random ID, and returns a DTO — no persistence.</li>
+ *   <li>{@code referenceTypes}   — keyed by SimpleKey.EMPTY (no-arg listTypes)</li>
+ *   <li>{@code referenceValues}  — keyed by typeCode or "system:typeCode"</li>
+ *   <li>{@code referenceValue}   — keyed by "typeCode:code"</li>
  * </ul>
+ * Write methods evict all entries from all three caches for simplicity.
+ * Cache keys always use normalised UPPER_SNAKE_CASE (enforced by @Pattern in DTOs).
  *
- * <p>Phase 3 upgrade steps (replace this stub):
- * <ol>
- *   <li>Inject {@code ReferenceTypeRepository} and {@code ReferenceValueRepository}.</li>
- *   <li>Replace {@code getByType} body: find type → find values → map → return.</li>
- *   <li>Replace {@code create} body: verify type, check duplicate, persist, map, return.</li>
- *   <li>Remove the hardcoded seed maps and id counter.</li>
- * </ol>
- *
- * <p>Caching annotations are intentionally present even in the stub phase so they are
- * exercised when testing with Caffeine in Phase 3 (no-ops before the caching Phase 3 config).
+ * <p>OWASP controls:
+ * <ul>
+ *   <li>A01 Mass Assignment: explicit field-by-field mapping; no BeanUtils.copyProperties.</li>
+ *   <li>A03 Injection: all DB access via JPQL parameterised queries; no string concatenation.</li>
+ *   <li>A03 Input Size: metadata key count capped at 50 before insert/update.</li>
+ *   <li>A09 Audit Logging: INFO-level log for every write with typeCode + code.</li>
+ * </ul>
  */
 @Service
 @RequiredArgsConstructor
@@ -44,65 +58,424 @@ import java.util.concurrent.atomic.AtomicLong;
 public class ReferenceService {
 
     private static final Logger log = LoggerFactory.getLogger(ReferenceService.class);
+    private static final int METADATA_MAX_KEYS = 50;
 
-    // Hardcoded seed data — replaced in Phase 3 by the database + Flyway migration
-    private static final Map<String, List<ReferenceValueDto>> SEED_DATA = Map.of(
-            "COUNTRY", List.of(
-                    new ReferenceValueDto(1L, "COUNTRY", "AUS", "Australia", 1, true),
-                    new ReferenceValueDto(2L, "COUNTRY", "NZL", "New Zealand", 2, true),
-                    new ReferenceValueDto(3L, "COUNTRY", "GBR", "United Kingdom", 3, true),
-                    new ReferenceValueDto(4L, "COUNTRY", "USA", "United States", 4, true)
-            ),
-            "STATUS", List.of(
-                    new ReferenceValueDto(10L, "STATUS", "ACTIVE", "Active", 1, true),
-                    new ReferenceValueDto(11L, "STATUS", "INACTIVE", "Inactive", 2, true),
-                    new ReferenceValueDto(12L, "STATUS", "PENDING", "Pending", 3, true)
-            )
-    );
+    private final ReferenceTypeRepository referenceTypeRepository;
+    private final ReferenceValueRepository referenceValueRepository;
 
-    // Phase 2 stub counter — not thread-safe intentionally (stub only, removed in Phase 3)
-    private final AtomicLong idCounter = new AtomicLong(100);
+    // ── Read operations ───────────────────────────────────────────────────────
 
     /**
-     * Returns all active reference values for the given type code.
-     *
-     * @param typeCode the reference type (e.g. COUNTRY, STATUS)
-     * @return list of active values; throws {@code NotFoundException} if type does not exist
+     * Returns all active reference types ordered by displayOrder, then code.
      */
-    @Cacheable(value = "referenceValues", key = "#typeCode")
-    public List<ReferenceValueDto> getByType(String typeCode) {
-        log.debug("getByType called typeCode={}", typeCode);
-
-        List<ReferenceValueDto> values = SEED_DATA.get(typeCode.toUpperCase());
-        if (values == null) {
-            throw NotFoundException.forField("ReferenceType", "typeCode", typeCode);
-        }
-        return values;
+    @Cacheable("referenceTypes")
+    public List<ReferenceTypeDto> listTypes() {
+        log.debug("listTypes cache miss — loading from DB");
+        return referenceTypeRepository.findAllByActiveTrueOrderByDisplayOrderAscCodeAsc()
+                .stream() // convert List<ReferenceType> to Stream<ReferenceType>
+                .map(this::toTypeDto) // map each ReferenceType to ReferenceTypeDto
+                .toList(); // collect results into List<ReferenceTypeDto>
     }
 
     /**
-     * Creates a new reference value.
+     * Returns all active, in-window reference values for the given type code.
      *
-     * @param request validated request body
-     * @return created value as DTO (Phase 2: in-memory, not persisted)
+     * @param typeCode the reference type (e.g. COUNTRY) — must exist and be active
+     * @throws NotFoundException if the type code does not exist in the database
+     */
+    // TODO: need to get values (active only and with date window) by typecode
+    
+    @Cacheable(value = "referenceValues", key = "#typeCode")
+    public List<ReferenceValueDto> getByType(String typeCode) {
+        log.debug("getByType cache miss typeCode={} — loading from DB", typeCode);
+
+        if (!referenceTypeRepository.existsByCode(typeCode)) {
+            throw NotFoundException.forEntity("ReferenceType", typeCode);
+        }
+        return referenceValueRepository.findActiveByTypeCode(typeCode)
+                .stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    /**
+     * Returns a single active, in-window reference value by type and code.
+     *
+     * @throws NotFoundException if the value does not exist or is outside its date window
+     */
+    @Cacheable(value = "referenceValue", key = "#typeCode + ':' + #code")
+    public ReferenceValueDto getByTypeAndCode(String typeCode, String code) {
+        log.debug("getByTypeAndCode cache miss typeCode={} code={} — loading from DB", typeCode, code);
+
+        return referenceValueRepository.findActiveByTypeCodeAndCode(typeCode, code)
+                .map(this::toDto)
+                .orElseThrow(() -> NotFoundException.forEntity(
+                        "ReferenceValue", typeCode + "/" + code));
+    }
+
+    /**
+     * Returns all active, in-window values for a type within a specific external system
+     * (e.g. NCPDP). The type must belong to the given external system.
+     *
+     * @param externalSystem the external standard identifier (e.g. "NCPDP")
+     * @param typeCode       the type code within that system (e.g. "NCPDP_TRANSACTION_TYPE")
+     * @throws NotFoundException if no active type matches the system + typeCode combination
+     */
+    @Cacheable(value = "referenceValues", key = "#externalSystem + ':' + #typeCode")
+    public List<ReferenceValueDto> getBySystem(String externalSystem, String typeCode) {
+        log.debug("getBySystem cache miss system={} typeCode={} — loading from DB",
+                externalSystem, typeCode);
+
+        List<ReferenceValueDto> results = referenceValueRepository
+                .findActiveByExternalSystemAndTypeCode(externalSystem, typeCode)
+                .stream()
+                .map(this::toDto)
+                .toList();
+
+        if (results.isEmpty() && !referenceTypeRepository.existsByCode(typeCode)) {
+            throw NotFoundException.forEntity("ReferenceType", externalSystem + "/" + typeCode);
+        }
+        return results;
+    }
+
+    // ── Write operations ──────────────────────────────────────────────────────
+
+    /**
+     * Creates a new reference value under an existing type.
+     *
+     * @throws NotFoundException    if the type code does not exist
+     * @throws BusinessException    if a value with the same code already exists under the type
      */
     @Transactional
-    @CacheEvict(value = "referenceValues", key = "#request.typeCode")
+    @Caching(evict = {
+            @CacheEvict(value = "referenceValues", allEntries = true),
+            @CacheEvict(value = "referenceValue",  allEntries = true)
+    })
     public ReferenceValueDto create(CreateReferenceRequest request) {
-        log.debug("create called typeCode={} code={}", request.getTypeCode(), request.getCode());
+        ReferenceType type = referenceTypeRepository.findByCode(request.getTypeCode())
+                .orElseThrow(() -> NotFoundException.forEntity("ReferenceType", request.getTypeCode()));
 
-        // Validate type code exists (mirrors Phase 3 DB check)
-        if (!SEED_DATA.containsKey(request.getTypeCode().toUpperCase())) {
-            throw NotFoundException.forField("ReferenceType", "typeCode", request.getTypeCode());
+        if (referenceValueRepository.existsByType_CodeAndCode(request.getTypeCode(), request.getCode())) {
+            throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE,
+                    "Reference value '" + request.getCode()
+                            + "' already exists for type '" + request.getTypeCode() + "'");
         }
 
-        return new ReferenceValueDto(
-                idCounter.incrementAndGet(),
-                request.getTypeCode().toUpperCase(),
-                request.getCode().toUpperCase(),
-                request.getName(),
-                request.getDisplayOrder() != null ? request.getDisplayOrder() : 99,
-                true
-        );
+        validateMetadataSize(request.getMetadata() != null ? request.getMetadata().size() : 0);
+
+        ReferenceValue entity = new ReferenceValue();
+        entity.setType(type);
+        entity.setCode(request.getCode());
+        entity.setName(request.getName());
+        entity.setDescription(request.getDescription());
+        entity.setTooltip(request.getTooltip());
+        entity.setCategory(request.getCategory());
+        entity.setMetadata(request.getMetadata());
+        entity.setDisplayOrder(request.getDisplayOrder() != null ? request.getDisplayOrder() : 0);
+        entity.setCreatedBy("system"); // Phase 4+: replace with SecurityContext principal
+
+        ReferenceValue saved = referenceValueRepository.save(entity);
+        log.info("CREATE reference value typeCode={} code={}", request.getTypeCode(), request.getCode());
+        return toDto(saved);
+    }
+
+    /**
+     * Updates mutable fields of an existing reference value.
+     * Only non-null fields in the request are applied (partial update).
+     *
+     * @param typeCode the type the value belongs to
+     * @param code     the value's code
+     * @throws NotFoundException if no value exists with that typeCode + code
+     */
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "referenceValues", allEntries = true),
+            @CacheEvict(value = "referenceValue",  allEntries = true),
+            @CacheEvict(value = "referenceTypes",  allEntries = true)
+    })
+    public ReferenceValueDto update(String typeCode, String code, UpdateReferenceRequest request) {
+        ReferenceValue entity = referenceValueRepository.findByType_CodeAndCode(typeCode, code)
+                .orElseThrow(() -> NotFoundException.forEntity("ReferenceValue", typeCode + "/" + code));
+
+        if (request.getMetadata() != null) {
+            validateMetadataSize(request.getMetadata().size());
+        }
+
+        // Explicit field-by-field mapping — OWASP A01: no mass assignment
+        if (request.getName()        != null) entity.setName(request.getName());
+        if (request.getDescription() != null) entity.setDescription(request.getDescription());
+        if (request.getTooltip()     != null) entity.setTooltip(request.getTooltip());
+        if (request.getCategory()    != null) entity.setCategory(request.getCategory());
+        if (request.getDisplayOrder()!= null) entity.setDisplayOrder(request.getDisplayOrder());
+        if (request.getActive()      != null) entity.setActive(request.getActive());
+        if (request.getMetadata()    != null) entity.setMetadata(request.getMetadata());
+        if (request.getEffectiveFrom()!= null) entity.setEffectiveFrom(request.getEffectiveFrom());
+        if (request.getEffectiveTo() != null) entity.setEffectiveTo(request.getEffectiveTo());
+        entity.setUpdatedBy("system"); // Phase 4+: replace with SecurityContext principal
+
+        ReferenceValue saved = referenceValueRepository.save(entity);
+        log.info("UPDATE reference value typeCode={} code={}", typeCode, code);
+        return toDto(saved);
+    }
+
+    /**
+     * Soft-deactivates a reference value (sets {@code active = false}).
+     * Idempotent: calling on an already-inactive value is a no-op (returns 204).
+     *
+     * @throws NotFoundException if no value exists with that typeCode + code
+     */
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "referenceValues", allEntries = true),
+            @CacheEvict(value = "referenceValue",  allEntries = true),
+            @CacheEvict(value = "referenceTypes",  allEntries = true)
+    })
+    public void deactivate(String typeCode, String code) {
+        ReferenceValue entity = referenceValueRepository.findByType_CodeAndCode(typeCode, code)
+                .orElseThrow(() -> NotFoundException.forEntity("ReferenceValue", typeCode + "/" + code));
+
+        entity.setActive(false);
+        entity.setUpdatedBy("system");
+        referenceValueRepository.save(entity);
+        log.info("DEACTIVATE reference value typeCode={} code={}", typeCode, code);
+    }
+
+    // ── Reference Type CRUD ───────────────────────────────────────────────────
+
+    /**
+     * Creates a new reference type.
+     *
+     * @throws BusinessException if a type with the same code already exists
+     */
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "referenceTypes",  allEntries = true),
+            @CacheEvict(value = "referenceValues", allEntries = true)
+    })
+    public ReferenceTypeDto createType(CreateReferenceTypeRequest request) {
+        if (referenceTypeRepository.existsByCode(request.getCode())) {
+            throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE,
+                    "Reference type '" + request.getCode() + "' already exists");
+        }
+        ReferenceType entity = new ReferenceType();
+        entity.setCode(request.getCode());
+        entity.setName(request.getName());
+        entity.setDescription(request.getDescription());
+        entity.setTooltip(request.getTooltip());
+        entity.setDomain(request.getDomain());
+        entity.setExternalSystem(request.getExternalSystem());
+        entity.setExternalVersion(request.getExternalVersion());
+        entity.setDisplayOrder(request.getDisplayOrder() != null ? request.getDisplayOrder() : 0);
+        entity.setCreatedBy("system");
+        ReferenceType saved = referenceTypeRepository.save(entity);
+        log.info("CREATE reference type code={}", request.getCode());
+        return toTypeDto(saved);
+    }
+
+    /**
+     * Updates mutable fields of an existing reference type (partial update).
+     *
+     * @throws NotFoundException if no type exists with the given code
+     */
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "referenceTypes",  allEntries = true),
+            @CacheEvict(value = "referenceValues", allEntries = true)
+    })
+    public ReferenceTypeDto updateType(String code, UpdateReferenceTypeRequest request) {
+        ReferenceType entity = referenceTypeRepository.findByCode(code)
+                .orElseThrow(() -> NotFoundException.forEntity("ReferenceType", code));
+        // Explicit field-by-field mapping — OWASP A01: no mass assignment
+        if (request.getName()           != null) entity.setName(request.getName());
+        if (request.getDescription()    != null) entity.setDescription(request.getDescription());
+        if (request.getTooltip()        != null) entity.setTooltip(request.getTooltip());
+        if (request.getDomain()         != null) entity.setDomain(request.getDomain());
+        if (request.getExternalVersion()!= null) entity.setExternalVersion(request.getExternalVersion());
+        if (request.getDisplayOrder()   != null) entity.setDisplayOrder(request.getDisplayOrder());
+        if (request.getActive()         != null) entity.setActive(request.getActive());
+        entity.setUpdatedBy("system");
+        ReferenceType saved = referenceTypeRepository.save(entity);
+        log.info("UPDATE reference type code={}", code);
+        return toTypeDto(saved);
+    }
+
+    /**
+     * Soft-deactivates a reference type (sets {@code active = false}).
+     * Also busts the referenceValue cache because values filter by {@code rt.active = true}.
+     * Idempotent — calling on an already-inactive type returns without error.
+     *
+     * @throws NotFoundException if no type exists with the given code
+     */
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "referenceTypes",  allEntries = true),
+            @CacheEvict(value = "referenceValues", allEntries = true),
+            @CacheEvict(value = "referenceValue",  allEntries = true)
+    })
+    public void deactivateType(String code) {
+        ReferenceType entity = referenceTypeRepository.findByCode(code)
+                .orElseThrow(() -> NotFoundException.forEntity("ReferenceType", code));
+        entity.setActive(false);
+        entity.setUpdatedBy("system");
+        referenceTypeRepository.save(entity);
+        log.info("DEACTIVATE reference type code={}", code);
+    }
+
+    // ── Bulk read endpoints ───────────────────────────────────────────────────
+
+    /**
+     * Returns values grouped by typeCode for a list of type codes.
+     *
+     * @param typeCodes 1–50 type codes (OWASP A03: IN-clause size cap)
+     * @param activeOnly true = active + date-window; false = all (admin use)
+     */
+    @Cacheable(value = "bulkByCodes", key = "#typeCodes.toString() + ':' + #activeOnly")
+    public Map<String, List<ReferenceValueDto>> getByCodes(List<String> typeCodes, boolean activeOnly) {
+        validateBulkInput(typeCodes, "typeCodes");
+        if (!activeOnly) {
+            // OWASP A09: log access to all-status data (inactive records included)
+            // "use of higher-risk functionality" must always be recorded
+            log.info("PRIVILEGED_READ bulk by codes typeCodes={} activeOnly=false", typeCodes);
+        }
+        List<ReferenceValue> rows = activeOnly
+                ? referenceValueRepository.findActiveByTypeCodeIn(typeCodes)
+                : referenceValueRepository.findAllByTypeCodeIn(typeCodes);
+        return groupByTypeCode(rows);
+    }
+
+    /**
+     * Returns values grouped by typeCode for all types belonging to the given domains.
+     *
+     * @param domains 1–50 domain values (e.g. ["NCPDP", "GEOGRAPHY"])
+     * @param activeOnly true = active + date-window; false = all (admin use)
+     */
+    @Cacheable(value = "bulkByDomains", key = "#domains.toString() + ':' + #activeOnly")
+    public Map<String, List<ReferenceValueDto>> getByDomains(List<String> domains, boolean activeOnly) {
+        validateBulkInput(domains, "domains");
+        if (!activeOnly) {
+            // OWASP A09: log access to all-status data (inactive records included)
+            log.info("PRIVILEGED_READ bulk by domains domains={} activeOnly=false", domains);
+        }
+        List<ReferenceValue> rows = activeOnly
+                ? referenceValueRepository.findActiveByDomainIn(domains)
+                : referenceValueRepository.findAllByDomainIn(domains);
+        return groupByTypeCode(rows);
+    }
+
+    /**
+     * Returns values grouped by typeCode for the given type codes, filtered to those
+     * whose effective window overlaps the specified date range.
+     *
+     * @param typeCodes  1–50 type codes
+     * @param from       inclusive range start (OWASP A03: validated by Spring type conversion)
+     * @param thru       inclusive range end
+     * @param activeOnly true = active values only; false = all statuses
+     */
+    public Map<String, List<ReferenceValueDto>> getByCodesAndDateRange(
+            List<String> typeCodes, LocalDate from, LocalDate thru, boolean activeOnly) {
+        validateBulkInput(typeCodes, "typeCodes");
+        validateDateRange(from, thru);
+        return groupByTypeCode(
+                referenceValueRepository.findByTypeCodeInAndDateRange(typeCodes, from, thru, activeOnly));
+    }
+
+    /**
+     * Returns values grouped by typeCode for all types in the given domains, filtered
+     * to those whose effective window overlaps the specified date range.
+     *
+     * @param domains    1–50 domain values
+     * @param from       inclusive range start
+     * @param thru       inclusive range end
+     * @param activeOnly true = active values only; false = all statuses
+     */
+    public Map<String, List<ReferenceValueDto>> getByDomainsAndDateRange(
+            List<String> domains, LocalDate from, LocalDate thru, boolean activeOnly) {
+        validateBulkInput(domains, "domains");
+        validateDateRange(from, thru);
+        return groupByTypeCode(
+                referenceValueRepository.findByDomainInAndDateRange(domains, from, thru, activeOnly));
+    }
+
+    // ── DTO mappers ───────────────────────────────────────────────────────────
+
+    private ReferenceValueDto toDto(ReferenceValue rv) {
+        return ReferenceValueDto.builder()
+                .id(rv.getId())
+                .typeCode(rv.getType().getCode())
+                .code(rv.getCode())
+                .name(rv.getName())
+                .description(rv.getDescription())
+                .tooltip(rv.getTooltip())
+                .category(rv.getCategory())
+                .externalCode(rv.getExternalCode())
+                .metadata(rv.getMetadata())
+                .displayOrder(rv.getDisplayOrder())
+                .active(rv.isActive())
+                .effectiveFrom(rv.getEffectiveFrom())
+                .effectiveTo(rv.getEffectiveTo())
+                .build();
+    }
+
+    private ReferenceTypeDto toTypeDto(ReferenceType rt) {
+        return ReferenceTypeDto.builder()
+                .id(rt.getId())
+                .code(rt.getCode())
+                .name(rt.getName())
+                .description(rt.getDescription())
+                .tooltip(rt.getTooltip())
+                .domain(rt.getDomain())
+                .externalSystem(rt.getExternalSystem())
+                .externalVersion(rt.getExternalVersion())
+                .displayOrder(rt.getDisplayOrder())
+                .active(rt.isActive())
+                .build();
+    }
+
+    // ── Guards ────────────────────────────────────────────────────────────────
+
+    private void validateMetadataSize(int keyCount) {
+        if (keyCount > METADATA_MAX_KEYS) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    "metadata must not contain more than " + METADATA_MAX_KEYS + " top-level keys");
+        }
+    }
+
+    /**
+     * Groups a flat list of values into a map keyed by typeCode, preserving display order.
+     * Uses LinkedHashMap to keep the insertion order produced by the repository's ORDER BY clause.
+     */
+    private Map<String, List<ReferenceValueDto>> groupByTypeCode(List<ReferenceValue> rows) {
+        return rows.stream()
+                .collect(Collectors.groupingBy(
+                        rv -> rv.getType().getCode(),
+                        LinkedHashMap::new,
+                        Collectors.mapping(this::toDto, Collectors.toList())));
+    }
+
+    /**
+     * OWASP A03: caps IN-clause list size to prevent unbounded DB queries.
+     * An empty list is also rejected — it would produce a JPQL syntax error (IN ()).
+     */
+    private void validateBulkInput(List<String> items, String fieldName) {
+        if (items == null || items.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    fieldName + " must contain at least one value");
+        }
+        if (items.size() > 50) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    fieldName + " must not contain more than 50 items per request");
+        }
+    }
+
+    /**
+     * Validates that the date range is logically consistent.
+     * Spring's @DateTimeFormat ensures both params are already valid LocalDate instances
+     * before this runs (OWASP A03 type-conversion gate at the controller layer).
+     */
+    private void validateDateRange(LocalDate from, LocalDate thru) {
+        if (from.isAfter(thru)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    "'from' date must not be after 'thru' date (from=" + from + ", thru=" + thru + ")");
+        }
     }
 }

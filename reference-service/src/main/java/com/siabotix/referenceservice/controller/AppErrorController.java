@@ -42,12 +42,27 @@ public class AppErrorController implements ErrorController {
 
         ErrorCode errorCode;
         String message;
-        if (httpStatus == HttpStatus.NOT_FOUND) {
-            errorCode = ErrorCode.RESOURCE_NOT_FOUND;
-            message = "The requested resource was not found: " + request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
-        } else {
-            errorCode = ErrorCode.UNEXPECTED_ERROR;
-            message = "An unexpected error occurred. Please try again later.";
+        switch (httpStatus) {
+            case NOT_FOUND -> {
+                errorCode = ErrorCode.RESOURCE_NOT_FOUND;
+                message = "The requested resource was not found: " + request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
+            }
+            case METHOD_NOT_ALLOWED -> {
+                errorCode = ErrorCode.UNSUPPORTED_HTTP_METHOD;
+                message = "The HTTP method is not allowed for this endpoint.";
+            }
+            case UNSUPPORTED_MEDIA_TYPE -> {
+                errorCode = ErrorCode.UNSUPPORTED_MEDIA_TYPE;
+                message = "The request Content-Type is not supported.";
+            }
+            case BAD_REQUEST -> {
+                errorCode = ErrorCode.VALIDATION_FAILED;
+                message = "The request is invalid or malformed.";
+            }
+            default -> {
+                errorCode = ErrorCode.UNEXPECTED_ERROR;
+                message = "An unexpected error occurred. Please try again later.";
+            }
         }
 
         ApiError body = ApiError.builder()

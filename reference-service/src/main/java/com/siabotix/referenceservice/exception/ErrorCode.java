@@ -24,6 +24,8 @@ public enum ErrorCode {
     BUSINESS_RULE_VIOLATION(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_1001"),
     DUPLICATE_RESOURCE(HttpStatus.CONFLICT, "ERR_1002"),
     INVALID_STATE_TRANSITION(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_1003"),
+    /** Concurrent write conflict detected — client should retry with latest ETag/version. */
+    OPTIMISTIC_LOCK_CONFLICT(HttpStatus.CONFLICT, "ERR_1004"),
 
     // ── Not found (ERR_2xxx) ─────────────────────────────────────────────────
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR_2001"),
