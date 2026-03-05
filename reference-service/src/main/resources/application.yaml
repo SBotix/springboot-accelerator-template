@@ -46,3 +46,18 @@ spring:
     type: caffeine
     caffeine:
       spec: maximumSize=500,expireAfterWrite=10m
+
+# ── Security (Phase 6a) ────────────────────────────────────────────────────
+# JWT mode is determined by which property is set:
+#   - security.jwt.local-secret → HMAC symmetric key (local dev)
+#   - security.jwt.issuer-uri   → OIDC discovery (prod)
+# See application-local.yaml for local dev defaults.
+security:
+  jwt:
+    audience: ${JWT_AUDIENCE:reference-service}
+  cors:
+    allowed-origins:
+      - ${CORS_ORIGIN_1:http://localhost:4200}
+      - ${CORS_ORIGIN_2:http://localhost:3000}
+  iam:
+    base-url: ${IAM_BASE_URL:http://localhost:8080/mock/iam}

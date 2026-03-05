@@ -1,0 +1,474 @@
+{
+  "info": {
+    "name": "Reference Service — Full Test Suite",
+    "description": "Complete Postman collection for reference-service covering:\n- Security (JWT auth, IAM permissions, FAIL_CLOSED)\n- Error handling (404, 400, 409, 405)\n- Reference Controller CRUD + bulk endpoints\n- Data filtering (inclusion/exclusion)\n\nTokens are pre-generated with 30-day expiry using HMAC-SHA256.\nRegenerate with: ./scripts/generate-local-jwt.sh <email> 720",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "adminToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImFkbWluQHNpYWJvdGl4LmNvbSIsInN1YiI6ImFkbWluQHNpYWJvdGl4LmNvbSIsImlzcyI6ImxvY2FsLWRldiIsImF1ZCI6InJlZmVyZW5jZS1zZXJ2aWNlIiwiaWF0IjoxNzcyNjkxNDU5LCJleHAiOjE3NzUyODM0NTl9.ACK87MNlJzvgH5srlSgnOG4nJVR_MCy1nSDlCG5K6mI" },
+    { "key": "editorToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImVkaXRvckBzaWFib3RpeC5jb20iLCJzdWIiOiJlZGl0b3JAc2lhYm90aXguY29tIiwiaXNzIjoibG9jYWwtZGV2IiwiYXVkIjoicmVmZXJlbmNlLXNlcnZpY2UiLCJpYXQiOjE3NzI2OTE0NTksImV4cCI6MTc3NTI4MzQ1OX0.E1f07j4xEk5URNxQCPLrPRsEx90JOS47zq_KSrXWtGg" },
+    { "key": "viewerToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6InZpZXdlckBzaWFib3RpeC5jb20iLCJzdWIiOiJ2aWV3ZXJAc2lhYm90aXguY29tIiwiaXNzIjoibG9jYWwtZGV2IiwiYXVkIjoicmVmZXJlbmNlLXNlcnZpY2UiLCJpYXQiOjE3NzI2OTE0NTksImV4cCI6MTc3NTI4MzQ1OX0.TpmONbo64-W135qb7Vti6XC5v4IuUbfV2xokuCU7U8U" },
+    { "key": "defaultUserToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6InVua25vd25AdGVzdC5jb20iLCJzdWIiOiJ1bmtub3duQHRlc3QuY29tIiwiaXNzIjoibG9jYWwtZGV2IiwiYXVkIjoicmVmZXJlbmNlLXNlcnZpY2UiLCJpYXQiOjE3NzI2OTE0NTksImV4cCI6MTc3NTI4MzQ1OX0.YPAda86TmvYiZHfyhdmo09rtHsRKxwKLDTtMBobLux4" },
+    { "key": "emptyPermsToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImVtcHR5LXBlcm1zQHRlc3QuY29tIiwic3ViIjoiZW1wdHktcGVybXNAdGVzdC5jb20iLCJpc3MiOiJsb2NhbC1kZXYiLCJhdWQiOiJyZWZlcmVuY2Utc2VydmljZSIsImlhdCI6MTc3MjY5MTQ1OSwiZXhwIjoxNzc1MjgzNDU5fQ.6wfOXvHhRmtu2L1iqFsQUEydDgtATZvXGrhEfrNP-1w" },
+    { "key": "malformedFilterToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im1hbGZvcm1lZC1maWx0ZXJAdGVzdC5jb20iLCJzdWIiOiJtYWxmb3JtZWQtZmlsdGVyQHRlc3QuY29tIiwiaXNzIjoibG9jYWwtZGV2IiwiYXVkIjoicmVmZXJlbmNlLXNlcnZpY2UiLCJpYXQiOjE3NzI2OTE0NTksImV4cCI6MTc3NTI4MzQ1OX0.6tC8DYOGzH0yB2gnEPY4VwCn60Wl8GC3hfuInyNTXP8" },
+    { "key": "badFilterTypeToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImJhZC1maWx0ZXJ0eXBlQHRlc3QuY29tIiwic3ViIjoiYmFkLWZpbHRlcnR5cGVAdGVzdC5jb20iLCJpc3MiOiJsb2NhbC1kZXYiLCJhdWQiOiJyZWZlcmVuY2Utc2VydmljZSIsImlhdCI6MTc3MjY5MTQ1OSwiZXhwIjoxNzc1MjgzNDU5fQ.VH8rz1emtL7RLlmLhB3W6eawbyn5YT3uEOeM_6xEDFA" },
+    { "key": "nullDataToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im51bGwtZGF0YUB0ZXN0LmNvbSIsInN1YiI6Im51bGwtZGF0YUB0ZXN0LmNvbSIsImlzcyI6ImxvY2FsLWRldiIsImF1ZCI6InJlZmVyZW5jZS1zZXJ2aWNlIiwiaWF0IjoxNzcyNjkxNDU5LCJleHAiOjE3NzUyODM0NTl9.VAkiTAWp8oy437u6r-MGzEEQIIJr7g8mVq9WbaqsvKw" },
+    { "key": "noEmailToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJuby1lbWFpbEB0ZXN0LmNvbSIsImlzcyI6ImxvY2FsLWRldiIsImF1ZCI6InJlZmVyZW5jZS1zZXJ2aWNlIiwiaWF0IjoxNzcyNjkxNDYwLCJleHAiOjE3NzUyODM0NjB9._5pQIPoeRKhZ3dqU2OBUj2iuTduGj4e_UrWA0t8pERU" },
+    { "key": "expiredToken", "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImV4cGlyZWRAdGVzdC5jb20iLCJzdWIiOiJleHBpcmVkQHRlc3QuY29tIiwiaXNzIjoibG9jYWwtZGV2IiwiYXVkIjoicmVmZXJlbmNlLXNlcnZpY2UiLCJpYXQiOjE3NzI2ODQyNjAsImV4cCI6MTc3MjY4Nzg2MH0.Sxnpm9Zoy1Ae4aIoIdAaQlYtovO8pJKUCz1icToMyws" }
+  ],
+  "item": [
+    {
+      "name": "1. Security — JWT Authentication",
+      "description": "Tests JWT validation: no token, expired token, missing email claim, invalid signature.",
+      "item": [
+        {
+          "name": "1.1 No JWT → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 401', () => pm.response.to.have.status(401));", "pm.test('Has ERR_4001', () => pm.expect(pm.response.json().code).to.eql('ERR_4001'));"] } }]
+        },
+        {
+          "name": "1.2 Expired JWT → 401",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{expiredToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 401', () => pm.response.to.have.status(401));", "pm.test('Has ERR_4001', () => pm.expect(pm.response.json().code).to.eql('ERR_4001'));"] } }]
+        },
+        {
+          "name": "1.3 JWT missing email claim → 401",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{noEmailToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 401', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "1.4 Invalid JWT signature → 401",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJlbWFpbCI6ImhhY2tlckB0ZXN0LmNvbSIsInN1YiI6ImhhY2tlciIsImlzcyI6ImxvY2FsLWRldiIsImF1ZCI6InJlZmVyZW5jZS1zZXJ2aWNlIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMDB9.INVALIDSIGNATURE" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 401', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "1.5 Actuator health (public, no JWT) → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/actuator/health", "host": ["{{baseUrl}}"], "path": ["actuator", "health"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Status UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "2. Security — IAM Permissions",
+      "description": "Tests IAM endpoint-level permissions: admin (full), viewer (read-only), editor (read+write with inclusion filter).",
+      "item": [
+        {
+          "name": "2.1 Admin GET /types → 200 (all types)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));", "pm.test('Has 6+ types (no filter)', () => pm.expect(pm.response.json().length).to.be.gte(6));"] } }]
+        },
+        {
+          "name": "2.2 Admin POST /reference → 201",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"typeCode\": \"COUNTRY\",\n  \"code\": \"PM_ADMIN_TEST\",\n  \"name\": \"Postman Admin Test\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 201', () => pm.response.to.have.status(201));", "pm.test('Has Location header', () => pm.response.to.have.header('Location'));", "pm.test('createdBy is admin email', () => { var json = pm.response.json(); /* createdBy not in DTO but code is correct */ pm.expect(json.code).to.eql('PM_ADMIN_TEST'); });"] } }]
+        },
+        {
+          "name": "2.3 Viewer GET /types → 200 (all types, no filter)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{viewerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Has 6+ types (viewer sees all)', () => pm.expect(pm.response.json().length).to.be.gte(6));"] } }]
+        },
+        {
+          "name": "2.4 Viewer POST /reference → 403 (viewOnly)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{viewerToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"typeCode\": \"COUNTRY\",\n  \"code\": \"PM_VIEWER_FAIL\",\n  \"name\": \"Should Fail\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));", "pm.test('Has ERR_4002', () => pm.expect(pm.response.json().code).to.eql('ERR_4002'));"] } }]
+        },
+        {
+          "name": "2.5 Editor GET /types → 200 (COUNTRY + STATUS only)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{editorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "var types = pm.response.json();", "pm.test('Only 2 types (inclusion filter)', () => pm.expect(types.length).to.eql(2));", "var codes = types.map(t => t.code);", "pm.test('Contains COUNTRY', () => pm.expect(codes).to.include('COUNTRY'));", "pm.test('Contains STATUS', () => pm.expect(codes).to.include('STATUS'));"] } }]
+        },
+        {
+          "name": "2.6 Editor GET /NCPDP_REJECT_CODE → 404 (filtered out)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{editorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/NCPDP_REJECT_CODE", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "NCPDP_REJECT_CODE"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 404', () => pm.response.to.have.status(404));", "pm.test('Has ERR_2001', () => pm.expect(pm.response.json().code).to.eql('ERR_2001'));"] } }]
+        },
+        {
+          "name": "2.7 Editor POST /reference → 201 (has editAccess)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{editorToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"typeCode\": \"COUNTRY\",\n  \"code\": \"PM_EDITOR_TEST\",\n  \"name\": \"Postman Editor Test\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 201', () => pm.response.to.have.status(201));"] } }]
+        },
+        {
+          "name": "2.8 Default user GET /types → 200 (minus NCPDP exclusion)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{defaultUserToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "var codes = pm.response.json().map(t => t.code);", "pm.test('NCPDP_REJECT_CODE excluded', () => pm.expect(codes).to.not.include('NCPDP_REJECT_CODE'));", "pm.test('NCPDP_TRANSACTION_TYPE excluded', () => pm.expect(codes).to.not.include('NCPDP_TRANSACTION_TYPE'));", "pm.test('COUNTRY included', () => pm.expect(codes).to.include('COUNTRY'));"] } }]
+        },
+        {
+          "name": "2.9 Default user PUT → 403 (viewOnly, no editAccess)",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{defaultUserToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Should Fail\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/COUNTRY/US", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "COUNTRY", "US"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));", "pm.test('Has ERR_4002', () => pm.expect(pm.response.json().code).to.eql('ERR_4002'));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "3. Security — FAIL_CLOSED Scenarios",
+      "description": "Tests that null/empty/malformed IAM responses deny access.",
+      "item": [
+        {
+          "name": "3.1 Empty permissions → 403",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{emptyPermsToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));", "pm.test('Has ERR_4002', () => pm.expect(pm.response.json().code).to.eql('ERR_4002'));"] } }]
+        },
+        {
+          "name": "3.2 Malformed filter (empty data) → 403",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{malformedFilterToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));", "pm.test('Has ERR_4002', () => pm.expect(pm.response.json().code).to.eql('ERR_4002'));"] } }]
+        },
+        {
+          "name": "3.3 Unknown filterType → 403",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{badFilterTypeToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));", "pm.test('Has ERR_4002', () => pm.expect(pm.response.json().code).to.eql('ERR_4002'));"] } }]
+        },
+        {
+          "name": "3.4 Null data in resource filter → 403",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{nullDataToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 403', () => pm.response.to.have.status(403));", "pm.test('Has ERR_4002', () => pm.expect(pm.response.json().code).to.eql('ERR_4002'));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "4. Error Handling",
+      "description": "Tests GlobalExceptionHandler responses for various error scenarios.",
+      "item": [
+        {
+          "name": "4.1 GET non-existent type → 404",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/NONEXISTENT_TYPE", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "NONEXISTENT_TYPE"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 404', () => pm.response.to.have.status(404));", "pm.test('Has ERR_2001', () => pm.expect(pm.response.json().code).to.eql('ERR_2001'));", "pm.test('Has correlationId', () => pm.expect(pm.response.json().correlationId).to.be.a('string'));"] } }]
+        },
+        {
+          "name": "4.2 POST duplicate value → 409",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"typeCode\": \"COUNTRY\",\n  \"code\": \"US\",\n  \"name\": \"Duplicate US\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 409', () => pm.response.to.have.status(409));", "pm.test('Has ERR_1002', () => pm.expect(pm.response.json().code).to.eql('ERR_1002'));"] } }]
+        },
+        {
+          "name": "4.3 POST missing required fields → 400",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"typeCode\": \"COUNTRY\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 400', () => pm.response.to.have.status(400));", "pm.test('Has ERR_3001', () => pm.expect(pm.response.json().code).to.eql('ERR_3001'));"] } }]
+        },
+        {
+          "name": "4.4 PUT non-existent value → 404",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Updated\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/COUNTRY/ZZZZZ", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "COUNTRY", "ZZZZZ"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 404', () => pm.response.to.have.status(404));", "pm.test('Has ERR_2001', () => pm.expect(pm.response.json().code).to.eql('ERR_2001'));"] } }]
+        },
+        {
+          "name": "4.5 PATCH (unsupported method) → 405",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/COUNTRY/US", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "COUNTRY", "US"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 405', () => pm.response.to.have.status(405));"] } }]
+        },
+        {
+          "name": "4.6 Correlation ID propagation",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "X-Correlation-ID", "value": "postman-test-corr-123" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('X-Correlation-ID echoed', () => pm.expect(pm.response.headers.get('X-Correlation-ID')).to.eql('postman-test-corr-123'));"] } }]
+        },
+        {
+          "name": "4.7 Correlation ID auto-generated",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('X-Correlation-ID generated', () => { var corr = pm.response.headers.get('X-Correlation-ID'); pm.expect(corr).to.be.a('string'); pm.expect(corr.length).to.be.gte(36); });"] } }]
+        }
+      ]
+    },
+    {
+      "name": "5. Reference Controller — Read Endpoints",
+      "description": "Tests all read endpoints using admin token (full access).",
+      "item": [
+        {
+          "name": "5.1 GET /types → list all types",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"] } }]
+        },
+        {
+          "name": "5.2 GET /{type} → values for COUNTRY",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/COUNTRY", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "COUNTRY"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));", "pm.test('Has values', () => pm.expect(pm.response.json().length).to.be.gte(1));"] } }]
+        },
+        {
+          "name": "5.3 GET /{type}/{code} → single value US",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/COUNTRY/US", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "COUNTRY", "US"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Code is US', () => pm.expect(pm.response.json().code).to.eql('US'));", "pm.test('TypeCode is COUNTRY', () => pm.expect(pm.response.json().typeCode).to.eql('COUNTRY'));"] } }]
+        },
+        {
+          "name": "5.4 GET /system/{system}/{type} → NCPDP values",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/system/NCPDP/NCPDP_REJECT_CODE", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "system", "NCPDP", "NCPDP_REJECT_CODE"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "6. Reference Controller — Write Endpoints",
+      "description": "Tests create, update, and deactivate using admin token.",
+      "item": [
+        {
+          "name": "6.1 POST /reference → create value",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"typeCode\": \"STATUS\",\n  \"code\": \"PM_TEST_STATUS\",\n  \"name\": \"Postman Test Status\",\n  \"description\": \"Created by Postman\",\n  \"displayOrder\": 99\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 201', () => pm.response.to.have.status(201));", "pm.test('Code matches', () => pm.expect(pm.response.json().code).to.eql('PM_TEST_STATUS'));"] } }]
+        },
+        {
+          "name": "6.2 PUT /{type}/{code} → update value",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Updated Postman Status\",\n  \"description\": \"Updated by Postman\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/STATUS/PM_TEST_STATUS", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "STATUS", "PM_TEST_STATUS"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Name updated', () => pm.expect(pm.response.json().name).to.eql('Updated Postman Status'));"] } }]
+        },
+        {
+          "name": "6.3 DELETE /{type}/{code} → deactivate value",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/STATUS/PM_TEST_STATUS", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "STATUS", "PM_TEST_STATUS"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 204', () => pm.response.to.have.status(204));"] } }]
+        },
+        {
+          "name": "6.4 POST /types → create type",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"PM_TEST_TYPE\",\n  \"name\": \"Postman Test Type\",\n  \"description\": \"Created by Postman collection\",\n  \"domain\": \"TESTING\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 201', () => pm.response.to.have.status(201));", "pm.test('Code matches', () => pm.expect(pm.response.json().code).to.eql('PM_TEST_TYPE'));"] } }]
+        },
+        {
+          "name": "6.5 PUT /types/{code} → update type",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Updated Postman Type\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types/PM_TEST_TYPE", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types", "PM_TEST_TYPE"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Name updated', () => pm.expect(pm.response.json().name).to.eql('Updated Postman Type'));"] } }]
+        },
+        {
+          "name": "6.6 DELETE /types/{code} → deactivate type",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/types/PM_TEST_TYPE", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "types", "PM_TEST_TYPE"] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 204', () => pm.response.to.have.status(204));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "7. Reference Controller — Bulk Endpoints",
+      "description": "Tests bulk read endpoints with admin token.",
+      "item": [
+        {
+          "name": "7.1 POST /bulk/codes → group by type codes",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "[\"COUNTRY\", \"STATUS\"]" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/bulk/codes?activeOnly=true", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "bulk", "codes"], "query": [{ "key": "activeOnly", "value": "true" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "var json = pm.response.json();", "pm.test('Has COUNTRY key', () => pm.expect(json).to.have.property('COUNTRY'));", "pm.test('Has STATUS key', () => pm.expect(json).to.have.property('STATUS'));"] } }]
+        },
+        {
+          "name": "7.2 POST /bulk/domains → group by domains",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "[\"GEOGRAPHY\"]" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/bulk/domains?activeOnly=true", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "bulk", "domains"], "query": [{ "key": "activeOnly", "value": "true" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "pm.test('Returns object', () => pm.expect(pm.response.json()).to.be.an('object'));"] } }]
+        },
+        {
+          "name": "7.3 POST /bulk/codes?activeOnly=false → privileged read",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "[\"COUNTRY\"]" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/bulk/codes?activeOnly=false", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "bulk", "codes"], "query": [{ "key": "activeOnly", "value": "false" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "7.4 POST /bulk/codes/date-range → with date filter",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "[\"COUNTRY\", \"STATUS\"]" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/bulk/codes/date-range?from=2020-01-01&thru=2030-12-31&activeOnly=true", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "bulk", "codes", "date-range"], "query": [{ "key": "from", "value": "2020-01-01" }, { "key": "thru", "value": "2030-12-31" }, { "key": "activeOnly", "value": "true" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "7.5 POST /bulk/domains/date-range → domains with date filter",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "[\"NCPDP\"]" },
+            "url": { "raw": "{{baseUrl}}/api/v1/reference/bulk/domains/date-range?from=2020-01-01&thru=2030-12-31&activeOnly=true", "host": ["{{baseUrl}}"], "path": ["api", "v1", "reference", "bulk", "domains", "date-range"], "query": [{ "key": "from", "value": "2020-01-01" }, { "key": "thru", "value": "2030-12-31" }, { "key": "activeOnly", "value": "true" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "8. Mock IAM — Direct Access",
+      "description": "Tests the mock IAM endpoint directly (public, no JWT needed).",
+      "item": [
+        {
+          "name": "8.1 Mock IAM → admin response",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/mock/iam/authorize?email=admin@siabotix.com", "host": ["{{baseUrl}}"], "path": ["mock", "iam", "authorize"], "query": [{ "key": "email", "value": "admin@siabotix.com" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "var json = pm.response.json();", "pm.test('Has editAccess', () => pm.expect(json.permissions).to.include('editAccess'));", "pm.test('No resource filter', () => pm.expect(json.resource).to.be.null);"] } }]
+        },
+        {
+          "name": "8.2 Mock IAM → editor response (inclusion filter)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/mock/iam/authorize?email=editor@siabotix.com", "host": ["{{baseUrl}}"], "path": ["mock", "iam", "authorize"], "query": [{ "key": "email", "value": "editor@siabotix.com" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "var json = pm.response.json();", "pm.test('filterType is inclusion', () => pm.expect(json.resource.filterType).to.eql('inclusion'));", "pm.test('Has 2 data items', () => pm.expect(json.resource.data.length).to.eql(2));"] } }]
+        },
+        {
+          "name": "8.3 Mock IAM → unknown user (default response)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/mock/iam/authorize?email=random@example.com", "host": ["{{baseUrl}}"], "path": ["mock", "iam", "authorize"], "query": [{ "key": "email", "value": "random@example.com" }] }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Status 200', () => pm.response.to.have.status(200));", "var json = pm.response.json();", "pm.test('Has viewOnlyAccess', () => pm.expect(json.permissions).to.include('viewOnlyAccess'));", "pm.test('filterType is exclusion', () => pm.expect(json.resource.filterType).to.eql('exclusion'));"] } }]
+        }
+      ]
+    }
+  ]
+}

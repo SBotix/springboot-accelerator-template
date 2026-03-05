@@ -1,0 +1,58 @@
+{
+  "users": {
+    "admin@siabotix.com": {
+      "permissions": ["editAccess", "viewOnlyAccess"],
+      "resource": null
+    },
+    "editor@siabotix.com": {
+      "permissions": ["editAccess", "viewOnlyAccess"],
+      "resource": {
+        "filterType": "inclusion",
+        "data": [
+          { "type": "COUNTRY" },
+          { "type": "STATUS" }
+        ]
+      }
+    },
+    "viewer@siabotix.com": {
+      "permissions": ["viewOnlyAccess"],
+      "resource": null
+    },
+    "_default": {
+      "permissions": ["viewOnlyAccess"],
+      "resource": {
+        "filterType": "exclusion",
+        "data": [
+          { "type": "NCPDP_REJECT_CODE" },
+          { "type": "NCPDP_TRANSACTION_TYPE" },
+          { "type": "NCPDP_SUBMISSION_CLARIFICATION" }
+        ]
+      }
+    },
+    "empty-perms@test.com": {
+      "permissions": [],
+      "resource": null
+    },
+    "malformed-filter@test.com": {
+      "permissions": ["viewOnlyAccess"],
+      "resource": {
+        "filterType": "inclusion",
+        "data": []
+      }
+    },
+    "bad-filtertype@test.com": {
+      "permissions": ["viewOnlyAccess"],
+      "resource": {
+        "filterType": "unknown",
+        "data": [{ "type": "COUNTRY" }]
+      }
+    },
+    "null-data@test.com": {
+      "permissions": ["viewOnlyAccess"],
+      "resource": {
+        "filterType": "inclusion",
+        "data": null
+      }
+    }
+  }
+}

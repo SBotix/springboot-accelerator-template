@@ -207,7 +207,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      SPRING_PROFILES_ACTIVE: prod          # activates Logstash JSON encoder → Loki parses structured logs
+      SPRING_PROFILES_ACTIVE: prod,local     # prod = Logstash JSON encoder; local = HMAC JWT for dev
       # Phase 3 — remove DB autoconfigure exclusions from application.yaml before enabling these:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/referencedb
       SPRING_DATASOURCE_USERNAME: postgres
@@ -225,6 +225,8 @@ services:
       OTEL_LOGS_EXPORTER: otlp
       OTEL_METRICS_EXPORTER: none           # app metrics stay in Micrometer; Prometheus scrapes /actuator/prometheus
       OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_CAPTURE_MDC_ATTRIBUTES: "*"   # capture MDC (correlationId, clientRefId) as OTLP log attributes
+      # IAM — points to the in-process mock endpoint; override for real IAM in prod
+      IAM_BASE_URL: http://localhost:8080/mock/iam
     depends_on:
       postgres:
         condition: service_healthy

@@ -72,7 +72,8 @@ public class ReferenceController {
      */
     @GetMapping("/types")
     public ResponseEntity<List<ReferenceTypeDto>> listTypes() {
-        return ResponseEntity.ok(referenceService.listTypes());
+        return ResponseEntity.ok(
+                referenceService.filterTypesByResource(referenceService.listTypes()));
     }
 
     /**
@@ -140,7 +141,9 @@ public class ReferenceController {
     public ResponseEntity<Map<String, List<ReferenceValueDto>>> getByCodes(
             @RequestBody List<String> typeCodes,
             @RequestParam(defaultValue = "true") boolean activeOnly) {
-        return ResponseEntity.ok(referenceService.getByCodes(typeCodes, activeOnly));
+        return ResponseEntity.ok(
+                referenceService.filterGroupedByResource(
+                        referenceService.getByCodes(typeCodes, activeOnly)));
     }
 
     /**
@@ -154,7 +157,9 @@ public class ReferenceController {
     public ResponseEntity<Map<String, List<ReferenceValueDto>>> getByDomains(
             @RequestBody List<String> domains,
             @RequestParam(defaultValue = "true") boolean activeOnly) {
-        return ResponseEntity.ok(referenceService.getByDomains(domains, activeOnly));
+        return ResponseEntity.ok(
+                referenceService.filterGroupedByResource(
+                        referenceService.getByDomains(domains, activeOnly)));
     }
 
     /**
@@ -174,7 +179,9 @@ public class ReferenceController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate thru,
             @RequestParam(defaultValue = "true") boolean activeOnly) {
-        return ResponseEntity.ok(referenceService.getByCodesAndDateRange(typeCodes, from, thru, activeOnly));
+        return ResponseEntity.ok(
+                referenceService.filterGroupedByResource(
+                        referenceService.getByCodesAndDateRange(typeCodes, from, thru, activeOnly)));
     }
 
     /**
@@ -192,7 +199,9 @@ public class ReferenceController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate thru,
             @RequestParam(defaultValue = "true") boolean activeOnly) {
-        return ResponseEntity.ok(referenceService.getByDomainsAndDateRange(domains, from, thru, activeOnly));
+        return ResponseEntity.ok(
+                referenceService.filterGroupedByResource(
+                        referenceService.getByDomainsAndDateRange(domains, from, thru, activeOnly)));
     }
 
     /**
@@ -207,7 +216,10 @@ public class ReferenceController {
     public ResponseEntity<List<ReferenceValueDto>> getBySystem(
             @PathVariable String system,
             @PathVariable String type) {
-        return ResponseEntity.ok(referenceService.getBySystem(system, type));
+        referenceService.checkTypeAllowed(type);
+        return ResponseEntity.ok(
+                referenceService.filterValuesByResource(
+                        referenceService.getBySystem(system, type)));
     }
 
     /**
@@ -218,7 +230,10 @@ public class ReferenceController {
      */
     @GetMapping("/{type}")
     public ResponseEntity<List<ReferenceValueDto>> getByType(@PathVariable String type) {
-        return ResponseEntity.ok(referenceService.getByType(type));
+        referenceService.checkTypeAllowed(type);
+        return ResponseEntity.ok(
+                referenceService.filterValuesByResource(
+                        referenceService.getByType(type)));
     }
 
     /**
@@ -232,6 +247,7 @@ public class ReferenceController {
     public ResponseEntity<ReferenceValueDto> getByTypeAndCode(
             @PathVariable String type,
             @PathVariable String code) {
+        referenceService.checkTypeAllowed(type);
         return ResponseEntity.ok(referenceService.getByTypeAndCode(type, code));
     }
 

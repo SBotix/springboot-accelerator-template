@@ -7,37 +7,37 @@ todos:
     status: pending
   - id: step1-deps
     content: "Step 1: Add spring-boot-starter-security and spring-boot-starter-oauth2-resource-server to build.gradle.kts"
-    status: pending
+    status: completed
   - id: step2-security-config
     content: "Step 2: Create SecurityConfig.java — stateless filter chain, JWT resource server, public endpoints, wire 401/403 handlers"
-    status: pending
+    status: completed
   - id: step3-handlers
     content: "Step 3: Implement AppAuthenticationEntryPoint (401) and AppAccessDeniedHandler (403) — ApiError JSON response with correlationId"
-    status: pending
+    status: completed
   - id: step4-jwt-extractor
     content: "Step 4: Create JwtIdentityExtractor — extract email claim from validated JWT"
-    status: pending
+    status: completed
   - id: step5-properties
     content: "Step 5: Create SecurityProperties (@ConfigurationProperties) for JWT and CORS settings"
-    status: pending
+    status: completed
   - id: step6-cors
     content: "Step 6: Create CorsConfig — profile-aware CORS with configurable origins"
-    status: pending
+    status: completed
   - id: step7-local-jwt
     content: "Step 7: Local dev mode — application-local.yaml with HMAC key + generate-local-jwt.sh script"
-    status: pending
+    status: completed
   - id: step8-wire-principal
     content: "Step 8: Replace all 'system' createdBy/updatedBy in ReferenceService with SecurityContext principal email"
-    status: pending
+    status: completed
   - id: step9-yaml-config
     content: "Step 9: Add security config block to application.yaml"
-    status: pending
+    status: completed
   - id: step10-filter-order
     content: "Step 10: Verify CorrelationIdFilter runs before Spring Security filter chain"
-    status: pending
+    status: completed
   - id: step11-test
     content: "Step 11: Test — 401 without token, 200 with valid JWT, correlationId on error responses, createdBy from JWT"
-    status: pending
+    status: completed
 isProject: false
 ---
 

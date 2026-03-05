@@ -1,46 +1,44 @@
 package com.siabotix.referenceservice.client;
 
+import com.siabotix.referenceservice.filter.CorrelationIdFilter;
+import feign.RequestInterceptor;
+import feign.RequestTemplate;
+import org.slf4j.MDC;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 /**
- * FUTURE (Feign client) — Forwards tracing headers on every outbound Feign call.
+ * Forwards tracing headers and the JWT Authorization header on every outbound Feign call.
  *
- * <p>This class is a stub. It will be fully implemented when a Feign client is introduced.
- *
- * <p>Activation steps:
- * <ol>
- *   <li>Add to {@code build.gradle.kts}:
- *       {@code implementation("org.springframework.cloud:spring-cloud-starter-openfeign")}</li>
- *   <li>Add Spring Cloud BOM to {@code dependencyManagement} block</li>
- *   <li>Add {@code @EnableFeignClients} to {@code ReferenceServiceApplication} or a {@code @Configuration}</li>
- *   <li>Register this interceptor in {@link FeignConfig}</li>
- * </ol>
- *
- * <p>Design rules:
+ * <p>Headers propagated:
  * <ul>
- *   <li>Implements {@code feign.RequestInterceptor} — NOT {@code ClientHttpRequestInterceptor}
- *       (that is for RestTemplate/RestClient; Feign has its own interceptor interface)</li>
- *   <li>Reads {@code correlationId} from {@code MDC} and sets as {@code X-Correlation-ID} header</li>
- *   <li>Reads {@code clientRefId} from {@code MDC}; only forwards if non-null
- *       (skip for server-to-server calls without session context)</li>
- *   <li>Never generate or modify correlation IDs — only forward what was set by
- *       {@link com.siabotix.referenceservice.filter.CorrelationIdFilter}</li>
+ *   <li>{@code X-Correlation-ID} — from MDC (set by {@link CorrelationIdFilter})</li>
+ *   <li>{@code X-Client-Ref-ID}  — from MDC (only if present)</li>
+ *   <li>{@code Authorization}     — Bearer token from SecurityContext (service-to-service propagation)</li>
  * </ul>
+ *
+ * <p>Never generates or modifies correlation IDs — only forwards what was set by
+ * {@link CorrelationIdFilter}.
+ *
+ * <p>Registered as a bean via {@link com.siabotix.referenceservice.config.FeignConfig}.
  */
-// TODO (FUTURE — Feign): uncomment and implement when spring-cloud-starter-openfeign is added
-// @Component
-// public class CorrelationIdFeignInterceptor implements feign.RequestInterceptor {
-//
-//     @Override
-//     public void apply(feign.RequestTemplate template) {
-//         String correlationId = MDC.get(CorrelationIdFilter.MDC_CORRELATION_ID);
-//         if (correlationId != null) {
-//             template.header(CorrelationIdFilter.CORRELATION_ID_HEADER, correlationId);
-//         }
-//         String clientRefId = MDC.get(CorrelationIdFilter.MDC_CLIENT_REF_ID);
-//         if (clientRefId != null) {
-//             template.header(CorrelationIdFilter.CLIENT_REF_ID_HEADER, clientRefId);
-//         }
-//     }
-// }
-public class CorrelationIdFeignInterceptor {
-    // Stub — see Javadoc for activation instructions
+public class CorrelationIdFeignInterceptor implements RequestInterceptor {
+
+    @Override
+    public void apply(RequestTemplate template) {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_CORRELATION_ID);
+        if (correlationId != null) {
+            template.header(CorrelationIdFilter.CORRELATION_ID_HEADER, correlationId);
+        }
+
+        String clientRefId = MDC.get(CorrelationIdFilter.MDC_CLIENT_REF_ID);
+        if (clientRefId != null) {
+            template.header(CorrelationIdFilter.CLIENT_REF_ID_HEADER, clientRefId);
+        }
+
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            template.header("Authorization", "Bearer " + jwtAuth.getToken().getTokenValue());
+        }
+    }
 }

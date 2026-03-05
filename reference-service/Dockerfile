@@ -26,6 +26,10 @@ WORKDIR /app
 # Application JAR — produced by ./gradlew :reference-service:bootJar
 COPY build/libs/reference-service-0.0.1-SNAPSHOT.jar app.jar
 
+# Mock IAM data — only used when SPRING_PROFILES_ACTIVE includes 'local' or 'dev'.
+# Remove this line when real IAM is integrated.
+COPY config/mock/ config/mock/
+
 # Attach OTel agent on every JVM start.
 # OTEL_* vars (service name, endpoint, exporters) are injected by docker-compose.yml
 # so this image is reusable across environments without rebuilding.

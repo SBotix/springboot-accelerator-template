@@ -1,0 +1,19 @@
+# Local development profile — no external IdP required.
+# Activate with: SPRING_PROFILES_ACTIVE=local
+#
+# JWT tokens are signed with a symmetric HMAC-SHA256 key.
+# Generate a test token: ./scripts/generate-local-jwt.sh [email]
+
+security:
+  jwt:
+    local-secret: this-is-a-local-dev-secret-minimum-32-characters-long!!
+  cors:
+    allowed-origins:
+      - "*"
+
+# Mock IAM — external JSON file with user permissions and resource filters.
+# Edit config/mock/iam-users.json and restart to change mock user data.
+# Remove this section when real IAM is integrated.
+mock:
+  iam:
+    data-file: ${MOCK_IAM_DATA_FILE:./config/mock/iam-users.json}

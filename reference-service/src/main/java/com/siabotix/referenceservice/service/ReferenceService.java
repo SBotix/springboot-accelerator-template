@@ -13,6 +13,9 @@ import com.siabotix.referenceservice.exception.ErrorCode;
 import com.siabotix.referenceservice.exception.NotFoundException;
 import com.siabotix.referenceservice.repository.ReferenceTypeRepository;
 import com.siabotix.referenceservice.repository.ReferenceValueRepository;
+import com.siabotix.referenceservice.security.IamAuthorizationFilter;
+import com.siabotix.referenceservice.security.iam.IamAuthorizationResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +24,11 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -172,7 +180,7 @@ public class ReferenceService {
         entity.setCategory(request.getCategory());
         entity.setMetadata(request.getMetadata());
         entity.setDisplayOrder(request.getDisplayOrder() != null ? request.getDisplayOrder() : 0);
-        entity.setCreatedBy("system"); // Phase 4+: replace with SecurityContext principal
+        entity.setCreatedBy(getCurrentUsername());
 
         ReferenceValue saved = referenceValueRepository.save(entity);
         log.info("CREATE reference value typeCode={} code={}", request.getTypeCode(), request.getCode());
@@ -211,7 +219,7 @@ public class ReferenceService {
         if (request.getMetadata()    != null) entity.setMetadata(request.getMetadata());
         if (request.getEffectiveFrom()!= null) entity.setEffectiveFrom(request.getEffectiveFrom());
         if (request.getEffectiveTo() != null) entity.setEffectiveTo(request.getEffectiveTo());
-        entity.setUpdatedBy("system"); // Phase 4+: replace with SecurityContext principal
+        entity.setUpdatedBy(getCurrentUsername());
 
         ReferenceValue saved = referenceValueRepository.save(entity);
         log.info("UPDATE reference value typeCode={} code={}", typeCode, code);
@@ -235,7 +243,7 @@ public class ReferenceService {
                 .orElseThrow(() -> NotFoundException.forEntity("ReferenceValue", typeCode + "/" + code));
 
         entity.setActive(false);
-        entity.setUpdatedBy("system");
+        entity.setUpdatedBy(getCurrentUsername());
         referenceValueRepository.save(entity);
         log.info("DEACTIVATE reference value typeCode={} code={}", typeCode, code);
     }
@@ -266,7 +274,7 @@ public class ReferenceService {
         entity.setExternalSystem(request.getExternalSystem());
         entity.setExternalVersion(request.getExternalVersion());
         entity.setDisplayOrder(request.getDisplayOrder() != null ? request.getDisplayOrder() : 0);
-        entity.setCreatedBy("system");
+        entity.setCreatedBy(getCurrentUsername());
         ReferenceType saved = referenceTypeRepository.save(entity);
         log.info("CREATE reference type code={}", request.getCode());
         return toTypeDto(saved);
@@ -293,7 +301,7 @@ public class ReferenceService {
         if (request.getExternalVersion()!= null) entity.setExternalVersion(request.getExternalVersion());
         if (request.getDisplayOrder()   != null) entity.setDisplayOrder(request.getDisplayOrder());
         if (request.getActive()         != null) entity.setActive(request.getActive());
-        entity.setUpdatedBy("system");
+        entity.setUpdatedBy(getCurrentUsername());
         ReferenceType saved = referenceTypeRepository.save(entity);
         log.info("UPDATE reference type code={}", code);
         return toTypeDto(saved);
@@ -316,7 +324,7 @@ public class ReferenceService {
         ReferenceType entity = referenceTypeRepository.findByCode(code)
                 .orElseThrow(() -> NotFoundException.forEntity("ReferenceType", code));
         entity.setActive(false);
-        entity.setUpdatedBy("system");
+        entity.setUpdatedBy(getCurrentUsername());
         referenceTypeRepository.save(entity);
         log.info("DEACTIVATE reference type code={}", code);
     }
@@ -431,6 +439,17 @@ public class ReferenceService {
                 .build();
     }
 
+    // ── Security context ───────────────────────────────────────────────────────
+
+    private String getCurrentUsername() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated()
+                && !"anonymousUser".equals(auth.getName())) {
+            return auth.getName();
+        }
+        return "system";
+    }
+
     // ── Guards ────────────────────────────────────────────────────────────────
 
     private void validateMetadataSize(int keyCount) {
@@ -477,5 +496,75 @@ public class ReferenceService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED,
                     "'from' date must not be after 'thru' date (from=" + from + ", thru=" + thru + ")");
         }
+    }
+
+    // ── IAM resource filtering ─────────────────────────────────────────────────
+
+    /**
+     * Filters reference value DTOs based on the IAM resource inclusion/exclusion rules.
+     * Applied AFTER the cache to avoid per-user cache fragmentation.
+     */
+    public List<ReferenceValueDto> filterValuesByResource(List<ReferenceValueDto> values) {
+        IamAuthorizationResponse iamResponse = getIamAuthorizationResponse();
+        if (iamResponse == null || iamResponse.resource() == null) {
+            return values;
+        }
+        return values.stream()
+                .filter(v -> iamResponse.isTypeAllowed(v.typeCode()))
+                .toList();
+    }
+
+    /**
+     * Filters reference type DTOs based on the IAM resource inclusion/exclusion rules.
+     */
+    public List<ReferenceTypeDto> filterTypesByResource(List<ReferenceTypeDto> types) {
+        IamAuthorizationResponse iamResponse = getIamAuthorizationResponse();
+        if (iamResponse == null || iamResponse.resource() == null) {
+            return types;
+        }
+        return types.stream()
+                .filter(t -> iamResponse.isTypeAllowed(t.code()))
+                .toList();
+    }
+
+    /**
+     * Filters a grouped map of values by removing type codes not allowed by IAM.
+     */
+    public Map<String, List<ReferenceValueDto>> filterGroupedByResource(
+            Map<String, List<ReferenceValueDto>> grouped) {
+        IamAuthorizationResponse iamResponse = getIamAuthorizationResponse();
+        if (iamResponse == null || iamResponse.resource() == null) {
+            return grouped;
+        }
+        return grouped.entrySet().stream()
+                .filter(e -> iamResponse.isTypeAllowed(e.getKey()))
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (a, b) -> a,
+                        LinkedHashMap::new));
+    }
+
+    /**
+     * Checks if a single type code is allowed by the current user's IAM resource filter.
+     * Throws NotFoundException if the type is filtered out — prevents information leakage.
+     */
+    public void checkTypeAllowed(String typeCode) {
+        IamAuthorizationResponse iamResponse = getIamAuthorizationResponse();
+        if (iamResponse != null && iamResponse.resource() != null
+                && !iamResponse.isTypeAllowed(typeCode)) {
+            throw NotFoundException.forEntity("ReferenceValue", typeCode);
+        }
+    }
+
+    private IamAuthorizationResponse getIamAuthorizationResponse() {
+        ServletRequestAttributes attrs =
+                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attrs == null) {
+            return null;
+        }
+        HttpServletRequest request = attrs.getRequest();
+        return (IamAuthorizationResponse) request.getAttribute(
+                IamAuthorizationFilter.IAM_AUTHORIZATION_ATTRIBUTE);
     }
 }

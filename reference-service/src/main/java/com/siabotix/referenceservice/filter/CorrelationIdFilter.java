@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -18,8 +19,8 @@ import java.util.UUID;
 /**
  * Phase 2 — Resolves and propagates request tracing identifiers.
  *
- * <p>Runs before any other filter ({@code @Order(1)}) so MDC fields are available
- * on every log line in the request thread.
+ * <p>Runs before Spring Security's filter chain (order {@code -100}) so
+ * MDC fields and request attributes are available in 401/403 error handlers.
  * Resolves and propagates request tracing identifiers, and emits a structured
  * access-log entry for every non-actuator request.
  * <p>Two identifiers with different scopes:
@@ -51,7 +52,7 @@ import java.util.UUID;
  * </ul>
  */
 @Component
-@Order(1)
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(CorrelationIdFilter.class);
